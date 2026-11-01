@@ -519,11 +519,13 @@ as $$
     from public.purchase_receipts r
     join public.objects o on o.company_id = r.company_id and o.id = r.object_id and o.deleted_at is null
     join public.materials mt on mt.company_id = r.company_id and mt.id = r.material_id
+    -- F4: oyna kiritilgan vaqt bilan ham (orqa sanali xarid — evaluate_due_purchases kabi)
+    join public.purchases pu on pu.company_id = r.company_id and pu.id = r.purchase_id
     left join public.profile_directory pd on pd.company_id = r.company_id and pd.id = r.buyer_id
    where r.company_id = (select private.scope_company(p_company_id))
      and not (select private.is_blind_counter())
      and r.remaining_qty_base > 0
-     and r.purchased_at >= now() - interval '60 days'
+     and greatest(pu.purchased_at, pu.created_at) >= now() - interval '60 days'
      and (
        (select private.has_role('super_admin', 'admin'))
        or ((select private.has_role('prorab', 'omborchi')) and r.object_id in (select private.my_object_ids()))

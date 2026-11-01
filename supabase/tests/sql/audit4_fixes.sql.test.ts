@@ -285,6 +285,22 @@ describe('F4: open_purchases_for_my_objects(p_company_id)', () => {
     expect(admin).toEqual({ b: [], a: fixture(A) })
   })
 
+  it('oyna: 70 kun orqa sana bilan bugun kiritilgan — ko`rinadi; 70 kun oldin kiritilgan — yo`q', async () => {
+    const r = await as('admin', async (tx) => {
+      const mat = await sys(tx, () => newMat(tx, A.id))
+      const back = await purchase(tx, P('taminotchi'), { obj: A.ids.obj1!, mat, qty: '100', total: '1000', at: ago(70) })
+      const old = await purchase(tx, P('taminotchi'), { obj: A.ids.obj1!, mat, qty: '100', total: '1000', at: ago(70) })
+      await sys(tx, async () => {
+        await tx.exec('set local session_replication_role = replica')
+        await tx.query(`update public.purchases set created_at = purchased_at where id = $1`, [old])
+        await tx.exec('set local session_replication_role = origin')
+      })
+      const list = (await rows<{ purchase_id: string }>(tx, q, [null])).map((x) => x.purchase_id)
+      return { back: list.includes(back), old: list.includes(old) }
+    })
+    expect(r).toEqual({ back: true, old: false })
+  })
+
   it('bitta imzo (uuid); anon — yo`q, authenticated — bor', async () => {
     const r = await one(
       db,

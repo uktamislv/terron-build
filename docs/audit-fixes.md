@@ -376,7 +376,7 @@ Migratsiya: `supabase/migrations/20261112000001_audit3_fixes.sql`. Testlar: `sup
 ## Qilinmaganlar va cheklovlar
 
 - D4: Material / tur YARATILGANDA belgilangan bayroqlar — alertsiz (faqat o'zgarish).
-- D6: Klient `receiptStatus` (`evaluateReceipt`) `createdAt` ni hali uzatmaydi — orqa sanali xaridda veb belgisi serverdan oldin "kam" ko'rsatishi mumkin.
+- D6: tuzatilgan — `receiptState` xaridning `created_at` ini `evaluateReceipt` ga uzatadi.
 - D11: trigger "aniq o'sha qiymatni yozdi" va "o'zgartirmadi" ni ajrata olmaydi — to'lovchi almashganda eski qiymat bilan bir xil manba qayta aniqlanadi.
 - D8: kesh keyin paydo bo'lsa (receipt-lookup kechikkan) — summa keyingi tahrirda (yoki service_role yozuvida) to'ladi.
 
@@ -417,4 +417,4 @@ Migratsiya: `supabase/migrations/20261114000001_audit4_fixes.sql`. Testlar: `sup
 
 - F1: oldindan mavjud to'qnashuvlar (trigger'dan oldin kiritilgan) o'zgarmaydi — faqat telefon / firma o'zgarganda yoki tiklashda tekshiriladi.
 - F10: GoTrue trigger xatosini umumiy "Database error updating user" (500) sifatida qaytaradi — klient matnni hint bo'yicha emas, umumiy xato sifatida ko'rsatadi. PGlite testi faqat jadval triggerini tekshiradi (GoTrue yo'q).
-- F4: oyna hali `purchased_at` bo'yicha (F8 dagi `created_at` qo'shilmagan) — orqa sanali (> 60 kun) xarid Mini App ro'yxatida ko'rinmaydi.
+- F4: oyna `greatest(purchased_at, created_at)` bo'yicha (F8 bilan bir xil) — orqa sanali xarid kiritilgandan 60 kun ko'rinadi.
