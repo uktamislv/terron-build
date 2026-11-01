@@ -68,7 +68,7 @@ const tr = tw.resource
 const te = t.estimates
 
 // Katalog: suv — shifr alias'i bilan, beton — smetadagi asl nom muqobil nom sifatida
-const suv = makeMaterial('m-suv', 'Suv', 'm³', { aliases: [makeAlias('a-c', 'm-suv', '009219', 'code')] })
+const suv = makeMaterial('m-suv', 'Suv', 'm³', { aliases: [makeAlias('a-c', 'm-suv', '009219', 'code'), makeAlias('a-cr', 'm-suv', 'Вода')] })
 const beton = makeMaterial('m-bet', 'Beton B15', 'm³', {
   aliases: [makeAlias('a-b', 'm-bet', 'БЕТОН ТЯЖЕЛЫЙ КЛАССА В15 /М-200/')],
 })
@@ -292,7 +292,7 @@ describe('Resurs smetasi importi', () => {
     catalog = [
       suv,
       beton,
-      makeMaterial('m-off', 'Qorishma', 'm³', { is_active: false, aliases: [makeAlias('a-o', 'm-off', '040101', 'code')] }),
+      makeMaterial('m-off', 'Qorishma', 'm³', { is_active: false, aliases: [makeAlias('a-o', 'm-off', '040101', 'code'), makeAlias('a-or', 'm-off', 'Раствор цементный')] }),
     ]
     const summary = await toCatalog()
     expect(summary).toHaveTextContent(tr.matchSummary(2, 1, 0))
@@ -304,7 +304,7 @@ describe('Resurs smetasi importi', () => {
 
   it('buxgalter: aniqlanmagan birlik — “Ish deb saqlash” bilan chiqish yo‘li', async () => {
     // Suv litrda — "М3" ni avtomatik aniqlab bo'lmaydi, buxgalter yangi birlik qo'sha olmaydi
-    catalog = [makeMaterial('m-suv', 'Suv', 'l', { aliases: [makeAlias('a-c', 'm-suv', '009219', 'code')] }), beton]
+    catalog = [makeMaterial('m-suv', 'Suv', 'l', { aliases: [makeAlias('a-c', 'm-suv', '009219', 'code'), makeAlias('a-cr', 'm-suv', 'Вода')] }), beton]
     await toCatalog('buxgalter')
     fireEvent.click(screen.getByRole('button', { name: /“Ish” sifatida saqlash/ }))
     next()

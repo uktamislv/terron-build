@@ -76,7 +76,7 @@ Sabab: haqiqiy rus resurs smetasi (ЛРВ, 821 ta noyob material, 1308 qator) qo
 
 - Ruxsat etilgan qiymatlar: `'ru' | 'uz' | 'code'`. `'code'` — smetadagi shifr ("101-0123", "С101-0123", 6 xonali kod).
 - Unikallik o'zgarmagan: firma bo'yicha `private.norm_name(alias)` o'chirilmaganlar orasida — barcha `lang` birgalikda (shifr matni oddiy alias bilan ham to'qnashadi). Nom ↔ alias to'qnashuvi (`catalog_name_alias_conflict`) shifrlarga ham tegishli.
-- Klient moslashda: avval `lang = 'code'` alias'lar shifr ustuni bo'yicha, keyin nom + boshqa alias'lar (`matchMaterialByName`).
+- Klient moslashda: avval `lang = 'code'` alias'lar shifr ustuni bo'yicha, keyin nom + boshqa alias'lar (`matchMaterialByName`). Faqat raqamli shifr ("009219") nom bilan tasdiqlanishi shart — smeta nomi va material nomi / muqobil nomlarida umumiy so'z o'zagi bo'lmasa shifr e'tiborsiz qoladi (audit 4, D17); server `estimate_create_materials` raqamli shifr bo'yicha moslamaydi.
 
 ### RPC `public.estimate_create_materials`
 

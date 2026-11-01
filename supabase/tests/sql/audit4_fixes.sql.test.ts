@@ -8,6 +8,7 @@
 //   F8  evaluate_due_purchases — oyna greatest(purchased_at, created_at)
 //   F9  photos_insert — super_admin boshqa firma papkasiga
 //   F10 auth.users — Telegram akkauntiga parol o'rnatib bo'lmaydi
+//   F11 estimate_create_materials — faqat raqamli shifr bo'yicha moslamaydi
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { asService, asUser, createDb, one, rows, scalar, type Db, type Queryable, type Row, type Tx, type UserRole } from './_harness'
@@ -500,5 +501,36 @@ describe('F10: auth.users — kind = tg akkauntiga parol o`rnatib bo`lmaydi', ()
     expect(String(r.def)).toMatch(/BEFORE UPDATE OF encrypted_password ON auth\.users/)
     expect(String(r.def).replace(/[()]|::text/g, '')).toContain('WHEN old.encrypted_password IS DISTINCT FROM new.encrypted_password')
     expect(r.auth_exec).toBe(false)
+  })
+})
+
+describe('F11: estimate_create_materials — raqamli shifr', () => {
+  const CREATE = `select public.estimate_create_materials($1::jsonb) as r`
+  type Out = { key: string; material_id: string; created: boolean }[]
+
+  it('raqamli shifr band bo`lsa — boshqa nom yangi material bo`ladi; nom mos — topiladi; harfli shifr — shifr bo`yicha', async () => {
+    const r = await as('admin', async (tx) => {
+      const digits = String(100_000 + (++seq % 900_000)).padStart(6, '0') + String(seq)
+      const water = uniq('Suv F11 ')
+      const [first] = await scalar<Out>(tx, CREATE, [JSON.stringify([{ key: '1', name: water, base_unit: 'm³', code: digits }])])
+      const [other] = await scalar<Out>(tx, CREATE, [JSON.stringify([{ key: '2', name: uniq('Mix F11 '), base_unit: 'kg', code: ` ${digits} ` }])])
+      const [same] = await scalar<Out>(tx, CREATE, [JSON.stringify([{ key: '3', name: water, base_unit: 'm³', code: digits }])])
+      const lettered = uniq('Ш-') // harfli
+      const [l1] = await scalar<Out>(tx, CREATE, [JSON.stringify([{ key: '4', name: uniq('Kabel F11 '), base_unit: 'm', code: lettered }])])
+      const [l2] = await scalar<Out>(tx, CREATE, [JSON.stringify([{ key: '5', name: uniq('Boshqa F11 '), base_unit: 'm', code: lettered }])])
+      const codeOwner = await scalar<string>(
+        tx,
+        `select material_id from public.material_aliases where lang = 'code' and alias = $1 and deleted_at is null`,
+        [digits],
+      )
+      return { first: first!, other: other!, same: same!, l1: l1!, l2: l2!, codeOwner }
+    })
+    expect(r.first.created).toBe(true)
+    expect(r.other.created).toBe(true)
+    expect(r.other.material_id).not.toBe(r.first.material_id)
+    // Shifr band — ikkinchi materialga yozilmaydi, birinchisida qoladi
+    expect(r.codeOwner).toBe(r.first.material_id)
+    expect(r.same).toMatchObject({ material_id: r.first.material_id, created: false })
+    expect(r.l2).toMatchObject({ material_id: r.l1.material_id, created: false })
   })
 })

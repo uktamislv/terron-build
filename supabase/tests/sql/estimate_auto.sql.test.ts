@@ -262,9 +262,10 @@ describe('estimate_create_materials — yaratish', () => {
 })
 
 describe('estimate_create_materials — mavjudni topish', () => {
-  it('shifr alias bo`yicha (nom boshqa bo`lsa ham)', async () => {
+  it('harfli shifr alias bo`yicha (nom boshqa bo`lsa ham)', async () => {
     await asUser(db, admin().authUid, async (tx) => {
-      const code = uniq('101-0123')
+      // Harf shart: faqat raqamli shifr bo'yicha server moslamaydi (20261114000001 F11)
+      const code = uniq('Р101-0123')
       const [c] = await create(tx, [{ key: '1', name: uniq('Asl nom'), base_unit: 'kg', code }])
       const [r] = await create(tx, [{ key: '2', name: uniq('Butunlay boshqa nom'), base_unit: 't', code: `  ${code.toLowerCase()} ` }])
       expect(r).toEqual({ key: '2', material_id: c!.material_id, created: false })

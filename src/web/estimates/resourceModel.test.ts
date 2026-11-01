@@ -15,8 +15,10 @@ import {
   autoUnitAnswer,
   autoUnitAnswers,
   classifyResources,
+  codeMatchConfirmedByName,
   clip,
   createMaterialsPayload,
+  isNumericCode,
   DEFAULT_SHARE,
   matchCounts,
   rememberPayload,
@@ -128,9 +130,9 @@ describe('classifyResources', () => {
     agg({ key: 'КRJ-45', code: 'КRJ-45', name: 'КОННЕКТОР', sum: '70' }),
     agg({ key: '040101', code: '040101', name: 'РАСТВОР', sum: '60' }),
   ]
-  const suv = makeMaterial('m-suv', 'Suv', 'm³', { aliases: [makeAlias('a1', 'm-suv', '009219', 'code')] })
+  const suv = makeMaterial('m-suv', 'Suv', 'm³', { aliases: [makeAlias('a1', 'm-suv', '009219', 'code'), makeAlias('a1r', 'm-suv', 'Вода')] })
   const beton = makeMaterial('m-bet', 'Beton', 'm³', { aliases: [makeAlias('a2', 'm-bet', 'Бетон')] })
-  const off = makeMaterial('m-off', 'Qorishma', 'm³', { is_active: false, aliases: [makeAlias('a3', 'm-off', '040101', 'code')] })
+  const off = makeMaterial('m-off', 'Qorishma', 'm³', { is_active: false, aliases: [makeAlias('a3', 'm-off', '040101', 'code'), makeAlias('a3r', 'm-off', 'Раствор цементный')] })
   const offDup = makeMaterial('m-off2', 'Suv eski', 'm³', { is_active: false, aliases: [makeAlias('a4', 'm-off2', '009219', 'code')] })
 
   it('shifr → nom → turi noma’lum / yangi (asosiy) / kam summali; nofaol ham topiladi, faol ustun', () => {
@@ -145,6 +147,36 @@ describe('classifyResources', () => {
     expect(d['r:033001']).toEqual({ kind: 'ish' })
     expect(d['r:КRJ-45']).toEqual({ kind: 'ish' })
     expect(d['r:011001']).toBeUndefined()
+  })
+
+  it('raqamli shifr nom bilan tasdiqlanmasa — shifr bo‘yicha moslanmaydi; harfli shifr — doim', () => {
+    // Boshqa manbada 009219 — mix; katalogdagi 009219 esa suv
+    const other = [
+      agg({ key: '009219', code: '009219', name: 'ГВОЗДИ СТРОИТЕЛЬНЫЕ', sum: '100' }),
+      agg({ key: 'С124-9221', code: 'С124-9221', name: 'ЛЮБОЕ', sum: '90' }),
+    ]
+    const lettered = makeMaterial('m-let', 'Kabel', 'm', { aliases: [makeAlias('a5', 'm-let', 'С124-9221', 'code')] })
+    const m = classifyResources(other, [suv, lettered], new Set(['009219']), {})
+    expect(m.map((x) => [x.source, x.materialId])).toEqual([
+      ['new', null],
+      ['code', 'm-let'],
+    ])
+    // Nom shakli boshqacha bo'lsa ham o'zak mos — tasdiqlanadi
+    const m2 = classifyResources([agg({ key: '009219', code: '009219', name: 'Вода техническая', sum: '1' })], [suv], new Set(), {})
+    expect(m2[0]).toMatchObject({ source: 'code', materialId: 'm-suv' })
+  })
+
+  it('isNumericCode / codeMatchConfirmedByName', () => {
+    expect(['009219', ' 01-02-003 ', '1.2/3', '12 34'].map(isNumericCode)).toEqual([true, true, true, true])
+    expect(['С124-9221', 'ОВК8', '', '  '].map(isNumericCode)).toEqual([false, false, false, false])
+    const sheben = makeMaterial('m-sh', 'Shag‘al', 't', { aliases: [makeAlias('s1', 'm-sh', 'Щебень гранитный')] })
+    expect(codeMatchConfirmedByName('ЩЕБНЯ ФРАКЦИИ 5-20', sheben)).toBe(true)
+    expect(codeMatchConfirmedByName('ПЕСОК для раствора', sheben)).toBe(false)
+    // Yordamchi so'zlar va qisqa so'zlar hisobga olinmaydi; shifr alias'i — nom emas
+    const dlya = makeMaterial('m-d', 'Для ТТ', 'dona', { aliases: [makeAlias('d1', 'm-d', 'ПЕСОК', 'code')] })
+    expect(codeMatchConfirmedByName('ПЕСОК для раствора', dlya)).toBe(false)
+    expect(codeMatchConfirmedByName('12 34', sheben)).toBe(false)
+    expect(codeMatchConfirmedByName('Щебень', undefined)).toBe(false)
   })
 
   it('shu importda yaratilgan — katalogda bo‘lsa birinchi', () => {

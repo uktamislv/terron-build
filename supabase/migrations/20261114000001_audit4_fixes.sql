@@ -14,6 +14,7 @@
 --   F8  evaluate_due_purchases — 60 kunlik oyna greatest(purchased_at, created_at) bo'yicha.
 --   F9  photos_insert — super_admin istalgan (mavjud) firma papkasiga yuklaydi.
 --   F10 auth.users: Telegram (app_metadata.kind = 'tg') akkauntiga parol o'rnatib bo'lmaydi.
+--   F11 estimate_create_materials — raqamli shifr bo'yicha moslash yo'q (nom bo'yicha).
 --   (F7 — supabase/seed/demo.sql telefonlari, migratsiya emas.)
 -- ============================================================================
 
@@ -753,3 +754,271 @@ create trigger terron_block_tg_password
   for each row
   when (old.encrypted_password is distinct from new.encrypted_password)
   execute function private.tg_auth_users_block_tg_password();
+
+-- ============================================================================
+-- F11. Smeta: faqat raqamdan iborat shifr ("009219") boshqa manbada boshqa resurs bo'lishi
+--   mumkin. Shifr alias'i bo'yicha moslash (a qadami) endi faqat harfli shifrlar uchun.
+--   Raqamli shifrni klient nom bilan tasdiqlaydi (resourceModel.classifyResources); tasdiqlanmasa
+--   element shu RPC ga keladi va server ham faqat nom bo'yicha qidiradi. O'zgargan joy — a) qadam.
+-- ============================================================================
+-- Manba: 20261113000001_audit3_review_fixes.sql:679
+create or replace function public.estimate_create_materials(p_items jsonb, p_company_id uuid default null)
+returns jsonb
+language plpgsql
+volatile
+security invoker
+set search_path = ''
+as $$
+declare
+  c_max_items constant integer := 2000;
+  c_max_units constant integer := 50;
+  c_num_re    constant text := '^\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]{1,3})?\s*$';
+  v_me        uuid := private.my_profile_id();
+  v_company   uuid := private.scope_company(p_company_id);
+  v_n         integer;
+  v_idx       integer;
+  v_item      jsonb;
+  v_u         jsonb;
+  v_key       text;
+  v_name      text;
+  v_base      text;
+  v_cat       text;
+  v_code      text;
+  v_alias     text;
+  v_unit      text;
+  v_factor_t  text;
+  v_factor    numeric;
+  v_variant   text;
+  v_err       text;
+  v_units     jsonb;
+  v_norm      jsonb := '[]'::jsonb;
+  v_out       jsonb := '[]'::jsonb;
+  v_mat       uuid;
+  v_created   boolean;
+begin
+  if v_me is null then
+    raise exception 'Tizimga kirilmagan'
+      using errcode = '42501', hint = 'auth_required';
+  end if;
+  if not private.has_role('super_admin', 'admin') then
+    raise exception 'Materiallarni yaratishga ruxsat yo''q'
+      using errcode = '42501', hint = 'estimate_materials_forbidden';
+  end if;
+  -- Faol firma (super_admin): mavjud va o'chirilmagan bo'lishi shart
+  if v_company is null or not exists (
+    select 1 from public.companies c where c.id = v_company and c.deleted_at is null
+  ) then
+    raise exception 'Firma topilmadi'
+      using errcode = '42501', hint = 'estimate_materials_forbidden';
+  end if;
+
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception 'Materiallar ro''yxat bo''lishi kerak'
+      using errcode = '22023', hint = 'estimate_materials_invalid';
+  end if;
+  v_n := jsonb_array_length(p_items);
+  if v_n = 0 then
+    raise exception 'Materiallar ro''yxati bo''sh'
+      using errcode = '22023', hint = 'estimate_materials_invalid';
+  end if;
+  if v_n > c_max_items then
+    raise exception 'Materiallar juda ko''p: % (ko''pi bilan %)', v_n, c_max_items
+      using errcode = '22023', hint = 'estimate_materials_invalid';
+  end if;
+
+  -- --------------------------------------------------------------------------
+  -- (1) Tekshiruv — yozishdan oldin hammasi. Normallashtirilgan elementlar v_norm ga.
+  -- --------------------------------------------------------------------------
+  for v_idx in 1 .. v_n loop
+    v_item := p_items -> (v_idx - 1);
+    v_err  := null;
+    v_units := '[]'::jsonb;
+
+    if jsonb_typeof(v_item) <> 'object' then
+      v_err := 'qator noto''g''ri formatda';
+    else
+      v_key   := v_item ->> 'key';
+      v_name  := btrim(v_item ->> 'name');
+      v_base  := btrim(v_item ->> 'base_unit');
+      v_cat   := nullif(btrim(v_item ->> 'category'), '');
+      v_code  := nullif(btrim(v_item ->> 'code'), '');
+      v_alias := nullif(btrim(v_item ->> 'alias'), '');
+
+      v_err := case
+        when coalesce(jsonb_typeof(v_item -> 'key'), 'null') not in ('string', 'number')
+          or btrim(v_key) = '' then 'kalit (key) ko''rsatilmagan'
+        when length(v_key) > 200 then 'kalit (key) juda uzun (200 belgigacha)'
+        when v_name is null or v_name = '' then 'nomi bo''sh'
+        when length(v_name) > 200 then 'nomi juda uzun (200 belgigacha)'
+        when v_base is null or v_base = '' then 'asosiy birlik ko''rsatilmagan'
+        when length(v_base) > 50 then 'asosiy birlik juda uzun (50 belgigacha)'
+        when v_cat is not null and length(v_cat) > 100 then 'turkum juda uzun (100 belgigacha)'
+        when v_code is not null and length(v_code) > 100 then 'shifr juda uzun (100 belgigacha)'
+        when v_alias is not null and length(v_alias) > 200 then 'muqobil nom juda uzun (200 belgigacha)'
+        when coalesce(jsonb_typeof(v_item -> 'units'), 'null') not in ('null', 'array')
+          then 'birliklar ro''yxat bo''lishi kerak'
+        when jsonb_typeof(v_item -> 'units') = 'array'
+             and jsonb_array_length(v_item -> 'units') > c_max_units
+          then 'birliklar juda ko''p (' || c_max_units || ' tagacha)'
+      end;
+
+      if v_err is null and jsonb_typeof(v_item -> 'units') = 'array' then
+        for v_u in select e from jsonb_array_elements(v_item -> 'units') as e loop
+          if jsonb_typeof(v_u) <> 'object' then
+            v_err := 'birlik noto''g''ri formatda';
+            exit;
+          end if;
+          v_unit     := btrim(v_u ->> 'unit');
+          v_factor_t := v_u ->> 'factor';
+          v_variant  := nullif(btrim(v_u ->> 'variant'), '');
+          v_factor   := case when v_factor_t ~ c_num_re then v_factor_t::numeric end;
+          v_err := case
+            when v_unit is null or v_unit = '' then 'birlik nomi bo''sh'
+            when length(v_unit) > 50 then 'birlik nomi juda uzun (50 belgigacha)'
+            when v_variant is not null and length(v_variant) > 100 then 'birlik varianti juda uzun (100 belgigacha)'
+            when v_factor_t is null then '«' || v_unit || '» koeffitsienti ko''rsatilmagan'
+            when v_factor is null then '«' || v_unit || '» koeffitsienti raqam emas'
+            when round(v_factor, 10) <= 0 then '«' || v_unit || '» koeffitsienti 0 dan katta bo''lishi kerak'
+            when v_factor >= 1e10 then '«' || v_unit || '» koeffitsienti juda katta'
+          end;
+          exit when v_err is not null;
+          v_units := v_units || jsonb_build_object('unit', v_unit, 'factor', round(v_factor, 10),
+                                                   'variant', v_variant);
+        end loop;
+      end if;
+    end if;
+
+    if v_err is not null then
+      raise exception 'Qator %: %', v_idx, v_err
+        using errcode = '22023', hint = 'estimate_materials_invalid', detail = v_idx::text;
+    end if;
+
+    v_norm := v_norm || jsonb_build_array(jsonb_build_object(
+      'key', v_key, 'name', v_name, 'base_unit', v_base, 'category', v_cat,
+      'code', v_code, 'alias', v_alias, 'units', v_units));
+  end loop;
+
+  -- --------------------------------------------------------------------------
+  -- (2) Firma katalogi qulfi. KALIT private.lock_catalog_names(company_id) BILAN
+  --     AYNAN BIR XIL bo'lishi shart: hashtextextended('terron.catalog_names:' || company_id, 0)
+  --     (20261027000001_catalog_guards.sql). U funksiya authenticated uchun yopiq
+  --     (security definer) — shuning uchun bu invoker RPC kalitni o'zi hisoblaydi.
+  --     b_materials_guard / b_material_aliases_guard ham shu kalitni oladi; qayta
+  --     kirish xavfsiz. Kalitni o'zgartirsangiz — ikkala joyni birga
+  --     (test: estimate_auto_fixes.sql.test.ts → "qulf kaliti").
+  -- --------------------------------------------------------------------------
+  perform pg_advisory_xact_lock(hashtextextended('terron.catalog_names:' || v_company::text, 0));
+
+  for v_idx in 1 .. v_n loop
+    v_item  := v_norm -> (v_idx - 1);
+    v_key   := v_item ->> 'key';
+    v_name  := v_item ->> 'name';
+    v_base  := v_item ->> 'base_unit';
+    v_cat   := v_item ->> 'category';
+    v_code  := v_item ->> 'code';
+    v_alias := v_item ->> 'alias';
+    v_mat   := null;
+    v_created := false;
+
+    -- a) shifr — faqat harfi bor shifr (F11: raqamli shifr nom bilan tasdiqlanmagan)
+    if v_code is not null and v_code !~ '^[0-9[:space:].,/_-]+$' then
+      select a.material_id into v_mat
+        from public.material_aliases a
+        join public.materials m on m.company_id = a.company_id and m.id = a.material_id
+       where a.company_id = v_company
+         and a.deleted_at is null
+         and m.deleted_at is null
+         and a.lang = 'code'
+         and private.norm_name(a.alias) = private.norm_name(v_code);
+    end if;
+
+    -- b) nom
+    if v_mat is null then
+      select m.id into v_mat
+        from public.materials m
+       where m.company_id = v_company
+         and m.deleted_at is null
+         and private.norm_name(m.name) = private.norm_name(v_name);
+    end if;
+
+    -- c) muqobil nom — boshqa materialning nomi
+    if v_mat is null and v_alias is not null then
+      select m.id into v_mat
+        from public.materials m
+       where m.company_id = v_company
+         and m.deleted_at is null
+         and private.norm_name(m.name) = private.norm_name(v_alias);
+    end if;
+
+    -- d) faol alias = nom yoki muqobil nom (nom bo'yicha topilgani ustun)
+    if v_mat is null then
+      select a.material_id into v_mat
+        from public.material_aliases a
+        join public.materials m on m.company_id = a.company_id and m.id = a.material_id
+       where a.company_id = v_company
+         and a.deleted_at is null
+         and m.deleted_at is null
+         and private.norm_name(a.alias) in (private.norm_name(v_name), private.norm_name(v_alias))
+       order by (private.norm_name(a.alias) = private.norm_name(v_name)) desc
+       limit 1;
+    end if;
+
+    if v_mat is null then
+      insert into public.materials (company_id, name, base_unit, category, created_by)
+      values (v_company, v_name, v_base, v_cat, v_me)
+      returning id into v_mat;
+      v_created := true;
+
+      -- Qo'shimcha birliklar: mavjud (asosiy birlik qatori ham) va takroriylar — o'tkaziladi
+      for v_u in select e from jsonb_array_elements(v_item -> 'units') as e loop
+        insert into public.material_units (company_id, material_id, unit, factor, variant, created_by)
+        select v_company, v_mat, v_u ->> 'unit', (v_u ->> 'factor')::numeric, v_u ->> 'variant', v_me
+         where not exists (
+           select 1 from public.material_units u
+            where u.company_id = v_company
+              and u.material_id = v_mat
+              and u.deleted_at is null
+              and private.norm_name(u.unit) = private.norm_name(v_u ->> 'unit')
+              and coalesce(private.norm_name(u.variant), '') = coalesce(private.norm_name(v_u ->> 'variant'), '')
+         );
+      end loop;
+
+      -- Muqobil nom (ru): nomdan farqli va bo'sh bo'lsa
+      if v_alias is not null
+         and private.norm_name(v_alias) <> private.norm_name(v_name)
+         and not exists (
+           select 1 from public.material_aliases a
+            where a.company_id = v_company and a.deleted_at is null
+              and private.norm_name(a.alias) = private.norm_name(v_alias))
+         and not exists (
+           select 1 from public.materials m
+            where m.company_id = v_company and m.deleted_at is null
+              and private.norm_name(m.name) = private.norm_name(v_alias)) then
+        insert into public.material_aliases (company_id, material_id, alias, lang, created_by)
+        values (v_company, v_mat, v_alias, 'ru', v_me);
+      end if;
+    end if;
+
+    -- Shifr alias'i (yangi va topilgan material uchun): band bo'lmasa
+    if v_code is not null
+       and not exists (
+         select 1 from public.material_aliases a
+          where a.company_id = v_company and a.deleted_at is null
+            and private.norm_name(a.alias) = private.norm_name(v_code))
+       and not exists (
+         select 1 from public.materials m
+          where m.company_id = v_company and m.deleted_at is null
+            and private.norm_name(m.name) = private.norm_name(v_code)) then
+      insert into public.material_aliases (company_id, material_id, alias, lang, created_by)
+      values (v_company, v_mat, v_code, 'code', v_me);
+    end if;
+
+    v_out := v_out || jsonb_build_array(jsonb_build_object(
+      'key', v_key, 'material_id', v_mat, 'created', v_created));
+  end loop;
+
+  return v_out;
+end;
+$$;
+revoke execute on function public.estimate_create_materials(jsonb, uuid) from public, anon;
+grant execute on function public.estimate_create_materials(jsonb, uuid) to authenticated;

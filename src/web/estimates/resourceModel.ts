@@ -188,6 +188,39 @@ export function codeIndex(materials: readonly Material[]): Map<string, string> {
 }
 
 /**
+ * Faqat raqam va ajratgichlardan iborat shifr ("009219", "01-02-003") — manbaning tartib raqami,
+ * boshqa smetada boshqa resurs bo'lishi mumkin. Bazadagi `estimate_create_materials` a) qadami
+ * bilan bir xil shart: `code !~ '^[0-9[:space:].,/_-]+$'` (btrim'dan keyin).
+ */
+export function isNumericCode(code: string): boolean {
+  const c = code.trim()
+  return c !== '' && /^[0-9\s.,/_-]+$/.test(c)
+}
+
+/** Tasdiqlashda hisobga olinmaydigan qisqa yordamchi so'zlar. */
+const STEM_STOPWORDS = new Set(['для', 'или', 'при', 'без', 'под', 'над', 'тип', 'вид'])
+
+/** Nom o'zaklari: kamida 3 harfli so'zlarning birinchi 3 harfi ("Щебень", "щебня" → "щеб"; ruscha qo'shimchalar va tushuvchi unli). */
+function nameStems(s: string): Set<string> {
+  const words = normalizeAlias(s).match(/\p{L}+/gu) ?? []
+  return new Set(words.filter((w) => w.length >= 3 && !STEM_STOPWORDS.has(w)).map((w) => w.slice(0, 3)))
+}
+
+/**
+ * Raqamli shifr bo'yicha topilgan material nom bilan tasdiqlanadimi: smeta qatoridagi nom va
+ * materialning nomi yoki muqobil nomlaridan biri kamida bitta umumiy so'z o'zagiga ega.
+ */
+export function codeMatchConfirmedByName(itemName: string, material: Material | undefined): boolean {
+  if (!material) return false
+  const item = nameStems(itemName)
+  if (item.size === 0) return false
+  for (const n of [material.name, ...material.aliases.filter((a) => a.lang !== 'code').map((a) => a.alias)]) {
+    for (const s of nameStems(n)) if (item.has(s)) return true
+  }
+  return false
+}
+
+/**
  * Aniq nom indeksi: normallashgan nom va muqobil nomlar → material id (faollar birinchi, katalog
  * tartibida) — `matchMaterialByName` dagi score 1 kabi, lekin har qator uchun katalogni aylanmaydi.
  * Nofaol materiallar ham kiradi (`estimate_create_materials` ularni ham topadi).
@@ -216,7 +249,7 @@ export function unknownKeysOf(
 }
 
 /**
- * Tartib: shu importda katalogga qo'shilgan → shifr alias'i → aniq nom / muqobil nom → moslanmagan:
+ * Tartib: shu importda katalogga qo'shilgan → shifr alias'i (raqamli shifr — nom tasdiqlasa) → aniq nom / muqobil nom → moslanmagan:
  * turi noma'lum — `unknown` ("Ish"), asosiy to'plamda — `new` (katalogga qo'shiladi), qolgani `minor` ("Ish").
  */
 export function classifyResources(
@@ -241,7 +274,10 @@ export function classifyResources(
     const c = created[item.key]
     if (c && byId.has(c)) return matched(groupKey, item, 'created', c)
     const byCode = item.code ? codes.get(normalizeAlias(item.code)) : undefined
-    if (byCode) return matched(groupKey, item, 'code', byCode)
+    // Raqamli shifr — faqat nom ham mos kelsa (boshqa manbada shu raqam boshqa resurs bo'lishi mumkin)
+    if (byCode && (!isNumericCode(item.code) || codeMatchConfirmedByName(item.name, byId.get(byCode)))) {
+      return matched(groupKey, item, 'code', byCode)
+    }
     const byName = names.get(normalizeAlias(item.name))
     if (byName) return matched(groupKey, item, 'name', byName)
     const source: MatchSource = unknownKeys.has(item.key) ? 'unknown' : main.has(item.key) ? 'new' : 'minor'
