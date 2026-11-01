@@ -1024,3 +1024,19 @@ end;
 $$;
 revoke execute on function public.estimate_create_materials(jsonb, uuid) from public, anon;
 grant execute on function public.estimate_create_materials(jsonb, uuid) to authenticated;
+
+-- ============================================================================
+-- F1 hisobot: trigger'dan oldin kiritilgan to'qnashuvlar soni (raqamlarsiz) — db push chiqishida.
+-- Bunday profilni tahrirlash 23505 phone_in_other_company beradi; qo'lda hal qilinadi.
+-- ============================================================================
+do $$
+declare
+  v_n integer;
+begin
+  select count(*) into v_n
+    from (select phone from public.profiles
+           where phone is not null and (deleted_at is null or auth_user_id is not null)
+           group by phone having count(distinct company_id) > 1) d;
+  raise notice 'F1: boshqa firmada ham bor telefonlar soni: %', v_n;
+end;
+$$;
