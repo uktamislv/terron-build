@@ -78,6 +78,12 @@ describe('toRepoError / errorText — server hint kalitlari', () => {
     expect(errorText(toRepoError({ code: '23514', message: 'Qoldig‘i bor.' }))).toBe(t.errors.invalid_value)
   })
 
+  it('23503 (tashqi kalit) → reference_invalid, server xabari ko‘rsatilmaydi', () => {
+    const err = toRepoError({ code: '23503', message: 'insert or update on table "purchases" violates foreign key constraint' })
+    expect(err.code).toBe('reference_invalid')
+    expect(errorText(err)).toBe(t.errors.reference_invalid)
+  })
+
   it('PGRST116 (qator qaytmadi) → not_found', () => {
     expect(toRepoError({ code: 'PGRST116', message: '0 rows' }).code).toBe('not_found')
   })

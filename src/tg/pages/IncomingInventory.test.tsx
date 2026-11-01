@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import * as authRepo from '@/data/authRepo'
+import { RepoError } from '@/data/errors'
 import * as inventoryRepo from '@/data/inventoryRepo'
 import * as materialsRepo from '@/data/materialsRepo'
 import * as normsRepo from '@/data/normsRepo'
@@ -40,7 +41,7 @@ vi.mock('@/data/materialsRepo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/data/materialsRepo')>()),
   listMaterials: vi.fn(),
 }))
-vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []) }))
+vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []), listMyMovementsSince: vi.fn(async () => []) }))
 vi.mock('@/data/openPurchasesRepo', () => ({ listOpenPurchases: vi.fn(async () => []) }))
 vi.mock('@/data/usageRepo', () => ({ getMyMaterialUsage: vi.fn(async () => []) }))
 vi.mock('@/data/stockRepo', () => ({ getStock: vi.fn(async () => '0'), listStock: vi.fn(async () => []) }))
@@ -270,5 +271,46 @@ describe('/tg/inventory', () => {
     fireEvent.click(screen.getByRole('button', { name: tinv.finish }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tinv.confirm }))
     expect(await screen.findByTestId('inventory-result')).toHaveTextContent(tinv.resultSent)
+  })
+
+  it('round 4 (5): "Yakunlash" — avvalgi urinish allaqachon yakunlagan (inventory_already_submitted) — natija; ikki bosish — bitta so‘rov', async () => {
+    vi.mocked(inventoryRepo.saveCountItem).mockResolvedValue(item())
+    let reject: (e: unknown) => void = () => undefined
+    vi.mocked(inventoryRepo.submitCount).mockImplementation(
+      () =>
+        new Promise((_, rej) => {
+          reject = rej
+        }),
+    )
+    open('/tg/inventory')
+    fireEvent.click(await screen.findByRole('button', { name: tinv.newCount }))
+    fireEvent.click(await screen.findByRole('button', { name: /Sement/ }))
+    fireEvent.change(screen.getByLabelText(tinv.qty), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: tinv.save }))
+    await screen.findByText(tinv.countedMark)
+    fireEvent.click(screen.getByRole('button', { name: tinv.finish }))
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: tinv.confirm })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(inventoryRepo.submitCount).toHaveBeenCalledTimes(1)
+    reject(new RepoError('inventory_already_submitted'))
+    expect(await screen.findByTestId('inventory-result')).toHaveTextContent(tinv.resultSent)
+  })
+
+  it('round 4 (6): qator saqlanmasa — sanash qatorlari qayta o‘qiladi (javobsiz saqlangan qator yangilanadi)', async () => {
+    vi.mocked(inventoryRepo.saveCountItem).mockRejectedValueOnce(new RepoError('network'))
+    open('/tg/inventory')
+    fireEvent.click(await screen.findByRole('button', { name: tinv.newCount }))
+    fireEvent.click(await screen.findByRole('button', { name: /Sement/ }))
+    fireEvent.change(screen.getByLabelText(tinv.qty), { target: { value: '2' } })
+    const before = vi.mocked(inventoryRepo.listCountItems).mock.calls.length
+    vi.mocked(inventoryRepo.listCountItems).mockResolvedValue([item()])
+    fireEvent.click(screen.getByRole('button', { name: tinv.save }))
+    await waitFor(() => expect(vi.mocked(inventoryRepo.listCountItems).mock.calls.length).toBeGreaterThan(before))
+    vi.mocked(inventoryRepo.saveCountItem).mockResolvedValue(item())
+    fireEvent.click(screen.getByRole('button', { name: tinv.save }))
+    await waitFor(() =>
+      expect(inventoryRepo.saveCountItem).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'it1', exists: true })),
+    )
   })
 })

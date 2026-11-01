@@ -110,10 +110,28 @@ function groupModes(prev: DiffItem[], next: DiffItem[]): Map<string, GroupMode> 
  *   / Σ qtyBase — asosiy birlik narxi, 2 xonaga.
  * - `split` usulida kalitga normallashtirilgan birlik qo'shiladi (`m:id|т`).
  */
-function group(items: DiffItem[], modes: Map<string, GroupMode>): Map<string, DiffItem> {
+interface Grouped {
+  item: DiffItem
+  /**
+   * Asosiy birlik narxi: Σ (line_sum yoki qty × price) / Σ qtyBase narxi bor qatorlar bo'yicha, 2 xonaga.
+   * Narxi bor qatorlardan birida `qtyBase` yo'q yoki Σ qtyBase = 0 — null.
+   */
+  basePrice: Dec | null
+}
+
+function group(items: DiffItem[], modes: Map<string, GroupMode>): Map<string, Grouped> {
   const acc = new Map<
     string,
-    { item: DiffItem; amount: Dec; pricedQty: Dec; priced: number; lastPrice: Dec | null; base: boolean }
+    {
+      item: DiffItem
+      amount: Dec
+      pricedQty: Dec
+      priced: number
+      lastPrice: Dec | null
+      base: boolean
+      baseAmount: Dec
+      baseQty: Dec | null
+    }
   >()
   for (const raw of items) {
     const mode = modes.get(raw.key) ?? { kind: 'same' }
@@ -134,11 +152,26 @@ function group(items: DiffItem[], modes: Map<string, GroupMode>): Map<string, Di
       amount = raw.price === null ? '0' : mul(raw.qty, raw.price)
       pricedQty = raw.price === null ? '0' : raw.qty
     }
+    // Asosiy birlik narxi uchun (versiyalar orasida birlik farq qilsa — `same` usulida)
+    const rowSum = raw.lineSum ?? (raw.price === null ? null : mul(raw.qty, raw.price))
+    const baseAmount = rowSum ?? '0'
+    const baseQty: Dec | null = rowSum === null ? '0' : raw.qtyBase
     const g = acc.get(it.key)
     if (!g) {
-      acc.set(it.key, { item: { ...it }, amount, pricedQty, priced: hasPrice ? 1 : 0, lastPrice: it.price, base })
+      acc.set(it.key, {
+        item: { ...it },
+        amount,
+        pricedQty,
+        priced: hasPrice ? 1 : 0,
+        lastPrice: it.price,
+        base,
+        baseAmount,
+        baseQty,
+      })
       continue
     }
+    g.baseAmount = add(g.baseAmount, baseAmount)
+    g.baseQty = g.baseQty === null || baseQty === null ? null : add(g.baseQty, baseQty)
     g.item.qty = add(g.item.qty, it.qty)
     g.item.qtyBase = g.item.qtyBase === null || it.qtyBase === null ? null : add(g.item.qtyBase, it.qtyBase)
     g.amount = add(g.amount, amount)
@@ -148,14 +181,16 @@ function group(items: DiffItem[], modes: Map<string, GroupMode>): Map<string, Di
       g.lastPrice = it.price
     }
   }
-  const out = new Map<string, DiffItem>()
+  const out = new Map<string, Grouped>()
   for (const [key, g] of acc) {
     let price: Dec | null
     if (g.priced === 0) price = null
     else if (g.base) price = isZero(g.pricedQty) ? null : div(g.amount, g.pricedQty, PRICE_SCALE)
     else if (g.priced === 1) price = g.lastPrice
     else price = isZero(g.pricedQty) ? g.lastPrice : div(g.amount, g.pricedQty, PRICE_SCALE)
-    out.set(key, { ...g.item, price })
+    const basePrice =
+      g.priced === 0 || g.baseQty === null || isZero(g.baseQty) ? null : div(g.baseAmount, g.baseQty, PRICE_SCALE)
+    out.set(key, { item: { ...g.item, price }, basePrice })
   }
   return out
 }
@@ -177,7 +212,9 @@ function decEq(a: Dec | null, b: Dec | null): boolean {
 /**
  * Avvalgi (`prev`) va yangi (`next`) versiyani taqqoslaydi (kalit bo'yicha guruhlab).
  * O'zgargan: miqdor — ikkala tomonda `qtyBase` bo'lsa shu bo'yicha (birlik farqi muhim emas),
- * aks holda `qty` va normallashtirilgan `unit` bo'yicha; yoki narx farq qilsa.
+ * aks holda `qty` va normallashtirilgan `unit` bo'yicha; yoki narx farq qilsa. Birlik versiyalar
+ * orasida farq qilsa (т → кг) narx asosiy birlik narxi (Σ summa / Σ qtyBase, 2 xona) bo'yicha
+ * taqqoslanadi; `qtyBase` noma'lum bo'lsa — xom narx bo'yicha.
  * Tartib: `added`, `changed` — `next` dagi birinchi uchrash tartibida, `removed` — `prev` dagi.
  * Jami — guruhlashdan oldingi qatorlar bo'yicha Σ qty × price, 2 xonaga.
  */
@@ -190,17 +227,25 @@ export function diffEstimates(prev: DiffItem[], next: DiffItem[]): DiffResult {
   const changed: DiffChange[] = []
   let unchangedCount = 0
 
-  for (const [key, a] of after) {
-    const b = before.get(key)
-    if (!b) {
+  for (const [key, ga] of after) {
+    const a = ga.item
+    const gb = before.get(key)
+    if (!gb) {
       added.push(a)
       continue
     }
+    const b = gb.item
     const qtySame =
       b.qtyBase !== null && a.qtyBase !== null
         ? cmp(b.qtyBase, a.qtyBase) === 0
         : cmp(b.qty, a.qty) === 0 && normalizeAlias(b.unit) === normalizeAlias(a.unit)
-    if (qtySame && decEq(b.price, a.price)) {
+    // Birlik versiyalar orasida farq qilsa (т → кг) — narx asosiy birlik narxi bo'yicha taqqoslanadi
+    const unitChanged = normalizeAlias(b.unit) !== normalizeAlias(a.unit)
+    const priceSame =
+      unitChanged && b.price !== null && a.price !== null && gb.basePrice !== null && ga.basePrice !== null
+        ? cmp(gb.basePrice, ga.basePrice) === 0
+        : decEq(b.price, a.price)
+    if (qtySame && priceSame) {
       unchangedCount++
       continue
     }
@@ -217,7 +262,7 @@ export function diffEstimates(prev: DiffItem[], next: DiffItem[]): DiffResult {
       priceAfter: a.price,
     })
   }
-  for (const [key, b] of before) if (!after.has(key)) removed.push(b)
+  for (const [key, b] of before) if (!after.has(key)) removed.push(b.item)
 
   return { added, removed, changed, unchangedCount, totalBefore: total(prev), totalAfter: total(next) }
 }

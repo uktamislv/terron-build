@@ -173,12 +173,12 @@ describe('storage: photos bucket', () => {
     })
   })
 
-  it('boshqa firma papkasiga yuklash — rad (prorab, admin, super_admin)', async () => {
+  it('boshqa firma papkasiga yuklash — rad (prorab, admin); super_admin — ruxsat (4-tur F9, faol firma)', async () => {
     expect({
       prorab: await upload(A.users.prorab, photoPath(B.id)),
       admin: await upload(A.users.admin, photoPath(B.id)),
       super_admin: await upload(A.users.super_admin, photoPath(B.id)),
-    }).toEqual({ prorab: '42501:', admin: '42501:', super_admin: '42501:' })
+    }).toEqual({ prorab: '42501:', admin: '42501:', super_admin: 'OK:1' })
   })
 
   it('noto`g`ri yo`l formati yoki boshqa bucket — rad', async () => {

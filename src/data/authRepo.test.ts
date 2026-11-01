@@ -8,6 +8,7 @@ const fake = vi.hoisted(() => ({
   getSession: vi.fn(),
   updateUser: vi.fn(),
   refreshSession: vi.fn(),
+  signOut: vi.fn(),
   invoke: vi.fn(),
 }))
 
@@ -20,6 +21,7 @@ vi.mock('./supabaseClient', () => ({
       getSession: fake.getSession,
       updateUser: fake.updateUser,
       refreshSession: fake.refreshSession,
+      signOut: fake.signOut,
     },
     functions: { invoke: fake.invoke },
   }),
@@ -120,13 +122,21 @@ describe('telegramSignIn', () => {
 })
 
 describe('changePassword (audit 3, E3: belgi app_metadata da, server tozalaydi)', () => {
-  it('admin-users change_password chaqiriladi, keyin sessiya yangilanadi; updateUser ishlatilmaydi', async () => {
-    fake.invoke.mockResolvedValue({ data: { ok: true }, error: null })
-    fake.refreshSession.mockResolvedValue({ data: {}, error: null })
-    await changePassword('yangi-parol-1')
+  it('admin-users change_password chaqiriladi, server bergan yangi sessiya o‘rnatiladi (audit 4)', async () => {
+    fake.invoke.mockResolvedValue({ data: { ok: true, session: { access_token: 'a', refresh_token: 'r', expires_at: 1 } }, error: null })
+    fake.setSession.mockResolvedValue({ data: {}, error: null })
+    expect(await changePassword('yangi-parol-1')).toBe('ok')
     expect(fake.invoke).toHaveBeenCalledWith('admin-users', { body: { action: 'change_password', password: 'yangi-parol-1' } })
-    expect(fake.refreshSession).toHaveBeenCalled()
+    expect(fake.setSession).toHaveBeenCalledWith({ access_token: 'a', refresh_token: 'r' })
+    expect(fake.refreshSession).not.toHaveBeenCalled()
     expect(fake.updateUser).not.toHaveBeenCalled()
+  })
+  it('server sessiya bera olmasa (session: null) — lokal sessiya yopiladi, "relogin", xato yo‘q', async () => {
+    fake.invoke.mockResolvedValue({ data: { ok: true, session: null }, error: null })
+    fake.signOut.mockResolvedValue({ error: null })
+    expect(await changePassword('yangi-parol-1')).toBe('relogin')
+    expect(fake.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(fake.setSession).not.toHaveBeenCalled()
   })
   it('server xatosi → RepoError (weak_password, session_expired, network)', async () => {
     fake.invoke.mockResolvedValueOnce({ data: null, error: httpError(400, { error: 'weak_password' }) })
@@ -135,7 +145,7 @@ describe('changePassword (audit 3, E3: belgi app_metadata da, server tozalaydi)'
     await expect(changePassword('yangi-parol-1')).rejects.toMatchObject({ code: 'session_expired' })
     fake.invoke.mockResolvedValueOnce({ data: null, error: new Error('fetch failed') })
     await expect(changePassword('yangi-parol-1')).rejects.toMatchObject({ code: 'network' })
-    expect(fake.refreshSession).not.toHaveBeenCalled()
+    expect(fake.setSession).not.toHaveBeenCalled()
   })
   it('qisqa parol — server chaqirilmaydi', async () => {
     await expect(changePassword('123')).rejects.toMatchObject({ code: 'weak_password' })

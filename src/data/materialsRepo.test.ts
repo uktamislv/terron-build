@@ -116,6 +116,25 @@ describe('materialsRepo.listMaterials', () => {
   })
 })
 
+describe('materialsRepo.listMaterials — 1000 tadan sahifalash (server max_rows)', () => {
+  it('to‘liq bo‘lak (1000) — keyingi bo‘lak so‘raladi; range va barqaror tartib (nom, id)', async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => materialRow({ id: `m${i}`, name: `M${String(i).padStart(4, '0')}` }))
+    fake.results.push({ data: full, error: null }, { data: [materialRow({ id: 'last', name: 'Zz' })], error: null })
+    const list = await listMaterials()
+    expect(list).toHaveLength(1001)
+    expect(list.at(-1)?.id).toBe('last')
+    expect(fake.calls.filter((c) => c[0] === 'from')).toHaveLength(2)
+    expect(fake.calls.filter((c) => c[0] === 'range')).toEqual([
+      ['range', 0, 999],
+      ['range', 1000, 1999],
+    ])
+    expect(fake.calls.filter((c) => c[0] === 'order').slice(0, 2)).toEqual([
+      ['order', 'name'],
+      ['order', 'id'],
+    ])
+  })
+})
+
 describe('materialsRepo yozish', () => {
   it('createMaterial: trim, vergulli isrof → nuqta, keyin to‘liq qayta o‘qiladi', async () => {
     fake.results.push({ data: { id: 'm1' }, error: null })

@@ -91,8 +91,30 @@ describe('diffEstimates', () => {
 
   it('birlik boshqa, asosiy birlikda miqdor bir xil — o\'zgarmagan', () => {
     const prev = [mat('sement', '2', '1450000', { unit: 't', qtyBase: '2000' })]
-    const next = [mat('sement', '2000', '1450000', { unit: 'kg', qtyBase: '2000' })]
+    const next = [mat('sement', '2000', '1450', { unit: 'kg', qtyBase: '2000' })]
+    const d = diffEstimates(prev, next)
+    expect(d.unchangedCount).toBe(1)
+    expect(d.changed).toEqual([])
+  })
+
+  it('birlik boshqa (т → кг): line_sum bo\'yicha asosiy birlik narxi taqqoslanadi', () => {
+    const prev = [mat('sement', '2', '1234567', { unit: 'т', qtyBase: '2000', lineSum: '2469134' })]
+    const next = [mat('sement', '2000', '1234.57', { unit: 'кг', qtyBase: '2000', lineSum: '2469140' })]
+    // 2469134 / 2000 = 1234.567 → 1234.57; 2469140 / 2000 = 1234.57
     expect(diffEstimates(prev, next).unchangedCount).toBe(1)
+  })
+
+  it('birlik boshqa (т → кг), asosiy birlik narxi o\'zgargan — o\'zgargan', () => {
+    const prev = [mat('sement', '2', '1450000', { unit: 'т', qtyBase: '2000' })]
+    const next = [mat('sement', '2000', '1500', { unit: 'кг', qtyBase: '2000' })]
+    const d = diffEstimates(prev, next)
+    expect(d.changed).toMatchObject([{ key: 'm:sement', priceBefore: '1450000', priceAfter: '1500' }])
+  })
+
+  it('birlik boshqa, qtyBase noma\'lum — xom narx bo\'yicha', () => {
+    const prev = [mat('sement', '2', '1450000', { unit: 'т', qtyBase: null })]
+    const next = [mat('sement', '2000', '1450', { unit: 'кг', qtyBase: null })]
+    expect(diffEstimates(prev, next).changed).toHaveLength(1)
   })
 
   it('qtyBase yo\'q bo\'lsa — qty va birlik bo\'yicha', () => {

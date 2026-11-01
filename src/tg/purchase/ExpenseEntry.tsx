@@ -6,7 +6,7 @@ import { Receipt } from 'lucide-react'
 import { Button, choiceClass, Notice, RetryNotice, SkeletonRows } from '@/components/ui'
 import type { Profile } from '@/data/types'
 import { errorCodeOf } from '@/data/errors'
-import { createExpense, getMyExpenseCategoryUsage, listMyExpenses, type ExpenseCategoryUsage } from '@/data/expensesRepo'
+import { createExpense, getExpenseById, getMyExpenseCategoryUsage, listMyExpenses, type ExpenseCategoryUsage } from '@/data/expensesRepo'
 import { listExpenseCategories } from '@/data/expenseCategoriesRepo'
 import { requestPhotoHash } from '@/data/functions'
 import { listObjects } from '@/data/objectsRepo'
@@ -29,6 +29,7 @@ import { t } from '@/i18n'
 import { errorText } from '@/i18n/errorText'
 import { formatSum } from '@/lib/format'
 import { draftFingerprint, useDraftId } from '../entry/useDraftId'
+import { useLostSave } from '../entry/useLostSave'
 import { scrollToPhotoField } from '../entry/scrollToField'
 import { DateChips } from '../entry/DateChips'
 import { TODAY_CHOICE, type DateChipsValue } from '../entry/dateChoice'
@@ -151,6 +152,8 @@ export function ExpenseEntry({
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
   const [objectId, setObjectId] = useState<string | null>(null)
+  // Obyekt bir marta standart qiymat bilan to'ldirilgan (keyingi yuklashlar tanlovni saqlaydi)
+  const objectInitRef = useRef(false)
   const [note, setNote] = useState('')
   const [entryDate, setEntryDate] = useState<DateChipsValue>(TODAY_CHOICE)
   const [dateError, setDateError] = useState<string | null>(null)
@@ -165,7 +168,9 @@ export function ExpenseEntry({
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [savedText, setSavedText] = useState<{ text: string; meta: string } | null>(null)
+  // `recovered` — javobi kelmagan oldingi urinish aslida saqlangan ekan (qayta yozilmadi)
+  const [savedText, setSavedText] = useState<{ text: string; meta: string; recovered?: boolean } | null>(null)
+  const lostSave = useLostSave((id: string) => getExpenseById(id))
   const photo = usePhotoDraft()
   const preparingPhoto = photo.preparing
   const scanAvailable = canScanQr()
@@ -179,7 +184,15 @@ export function ExpenseEntry({
         const active = objs.filter((o) => o.status === 'faol' && o.company_id === companyId)
         setCategories(cats.filter((c) => c.company_id === companyId))
         setObjects(active)
-        setObjectId(defaultExpenseObject(active.map((o) => o.id), loadLastExpenseObject(), GENERAL_OBJECT))
+        // Standart obyekt — faqat birinchi yuklanishda (yoki tanlangani endi faol emas): qayta yuklash
+        // (masalan tur nofaol bo'lib qolganda) foydalanuvchi tanlagan obyektni ("Umumiy" ham) almashtirmaydi
+        const keepChosen = objectInitRef.current
+        objectInitRef.current = true
+        setObjectId((cur) =>
+          keepChosen && (cur === null || active.some((o) => o.id === cur))
+            ? cur
+            : defaultExpenseObject(active.map((o) => o.id), loadLastExpenseObject(), GENERAL_OBJECT),
+        )
         setLoadError(null)
       })
       .catch((err: unknown) => alive && setLoadError(errorText(err)))
@@ -363,7 +376,35 @@ export function ExpenseEntry({
             sellerTin: receipt.lookup?.sellerTin ?? null,
           }
         : null
+      const done = (row: Expense, recovered: boolean) => {
+        lostSave.clear()
+        haptic.success()
+        flashMainButtonSaved()
+        saveLastExpenseObject(recovered ? row.object_id : objectId)
+        setRecent((list) => [row, ...list.filter((e) => e.id !== row.id)].slice(0, RECENT_LIMIT))
+        if (!recovered) {
+          setUsage((list) => {
+            const cur = list.find((u) => u.categoryId === category.id)
+            const rest = list.filter((u) => u.categoryId !== category.id)
+            return [...rest, { categoryId: category.id, useCount: (cur?.useCount ?? 0) + 1, lastUsedAt: nowIso }]
+          })
+        }
+        const objectName = objects?.find((o) => o.id === row.object_id)?.name ?? row.object_name ?? te.general
+        setSavedText({
+          text: te.saved(row.category_name ?? category.name),
+          meta: te.savedMeta(formatSum(row.amount), objectName),
+          recovered,
+        })
+        onSaved()
+        reset()
+      }
       try {
+        // Oldingi urinish javobsiz qolgan (vaqt tugadi) — avval o'sha xarajat saqlanganmi, tekshiriladi
+        const lost = await lostSave.check()
+        if (lost) {
+          done(lost, true)
+          return
+        }
         const [receiptPhotoPath, geoFix] = await Promise.all([photo.resolvePath(companyId, opts.withoutPhoto), geo.get()])
         const row = await createExpense({
           id: draftId,
@@ -381,21 +422,11 @@ export function ExpenseEntry({
         })
         // Chek rasmi xeshi — serverda, fonda (xato foydalanuvchiga ta'sir qilmaydi)
         if (receiptPhotoPath) void requestPhotoHash('expenses', row.id)
-        haptic.success()
-        flashMainButtonSaved()
-        saveLastExpenseObject(objectId)
-        setRecent((list) => [row, ...list.filter((e) => e.id !== row.id)].slice(0, RECENT_LIMIT))
-        setUsage((list) => {
-          const cur = list.find((u) => u.categoryId === category.id)
-          const rest = list.filter((u) => u.categoryId !== category.id)
-          return [...rest, { categoryId: category.id, useCount: (cur?.useCount ?? 0) + 1, lastUsedAt: nowIso }]
-        })
-        const objectName = objects?.find((o) => o.id === objectId)?.name ?? te.general
-        setSavedText({ text: te.saved(row.category_name ?? category.name), meta: te.savedMeta(formatSum(row.amount), objectName) })
-        onSaved()
-        reset()
+        done(row, false)
       } catch (err) {
         haptic.error()
+        // Javob kelmadi — keyingi urinishdan oldin shu id bo'yicha saqlangan xarajat qidiriladi
+        lostSave.noteError(err, draftId)
         // Shu id bilan avval boshqa xarajat saqlangan — keyingi urinish yangi id bilan
         if (errorCodeOf(err) === 'draft_conflict') draftIds.renew()
         if (!photo.handleSaveError(err)) setSaveError(errorText(err))
@@ -409,7 +440,7 @@ export function ExpenseEntry({
     },
     // reset — faqat setState va photo/geo (deps ichida)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [category, amount, receipt, entryDate, isAdmin, photoMissing, recent, draftIds, profile.id, objectId, settings.duplicateWindowMinutes, photo, geo, companyId, note, suppliers, objects, preparingPhoto, onSaved],
+    [lostSave, category, amount, receipt, entryDate, isAdmin, photoMissing, recent, draftIds, profile.id, objectId, settings.duplicateWindowMinutes, photo, geo, companyId, note, suppliers, objects, preparingPhoto, onSaved],
   )
 
   const onMain = useCallback(() => void save(), [save])
@@ -447,6 +478,7 @@ export function ExpenseEntry({
   return (
     <div className="flex flex-col gap-4" data-testid="expense-entry">
       {savedText && <SavedBanner meta={savedText.meta}>{savedText.text}</SavedBanner>}
+      {savedText?.recovered && <Notice tone="info">{ta.recoveredSave}</Notice>}
       {loadError && <RetryNotice message={loadError} onRetry={() => setReloadKey((k) => k + 1)} />}
       {!loadError && (!categories || !objects) && <SkeletonRows rows={3} />}
 

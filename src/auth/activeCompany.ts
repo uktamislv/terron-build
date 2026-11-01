@@ -12,7 +12,14 @@ export interface ActiveCompanyState {
   canSwitch: boolean
   /** super_admin uchun firmalar ro'yxati (yuklanmagan yoki boshqa rol — bo'sh). */
   companies: CompanyRow[]
+  /** Ro'yxatni yuklash xatosi (foydalanuvchiga ko'rsatiladigan matn); null — xato yo'q. */
+  companiesError: string | null
   setCompanyId(id: string): void
+  /**
+   * Foydalanuvchi `setCompanyId` bilan necha marta firma tanlagan (har chaqiruvda +1). Yuklanishda saqlangan
+   * id hal bo'lishi / o'z firmasiga qaytishi buni o'zgartirmaydi — URL filtrlari faqat aniq almashtirishda tozalanadi.
+   */
+  switchCount: number
   /** Firma qo'shilgandan / nomi o'zgargandan keyin ro'yxatni yangilash. */
   reloadCompanies(): void
 }
@@ -57,9 +64,17 @@ export function writeStoredCompany(profileId: string, companyId: string): void {
 /**
  * Tanlangan firmani tekshirish: ro'yxat yuklangan bo'lsa va tanlangan firma unda yo'q bo'lsa — o'z firmasi.
  * Ro'yxat hali yuklanmagan (null) — saqlangan qiymatga ishoniladi (RLS baribir himoya qiladi).
+ * `trusted` — foydalanuvchi hozirgina tanlagan id (masalan yangi yaratilgan firma): ro'yxat qayta
+ * yuklanmaguncha eski ro'yxatda bo'lmasa ham ishoniladi.
  */
-export function resolveActiveCompany(stored: string | null, own: string, companies: readonly CompanyRow[] | null): string {
+export function resolveActiveCompany(
+  stored: string | null,
+  own: string,
+  companies: readonly CompanyRow[] | null,
+  trusted: string | null = null,
+): string {
   if (!stored) return own
+  if (stored === trusted) return stored
   if (companies && !companies.some((c) => c.id === stored)) return own
   return stored
 }

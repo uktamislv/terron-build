@@ -3,7 +3,7 @@ import type { NormOverviewRow } from '@/data/reportsRepo'
 import type { Movement } from '@/data/types'
 import { add, cmp, div, type Dec } from '@/domain/decimal'
 import { usagePct } from '@/domain/norms'
-import { formatDate } from '@/lib/format'
+import { formatDate, tashkentIsoDate } from '@/lib/format'
 
 export interface ObjectUsage {
   objectId: string
@@ -55,4 +55,9 @@ export function objectUsage(rows: NormOverviewRow[]): ObjectUsage[] {
 export function todayOnly(rows: Movement[], now: Date = new Date()): Movement[] {
   const today = formatDate(now)
   return rows.filter((m) => formatDate(m.created_at) === today)
+}
+
+/** Toshkent kuni boshi (UTC+5, yozgi vaqt yo'q) — ISO (bugungi yozuvlar so'rovi uchun). */
+export function tashkentDayStartIso(now: Date = new Date()): string {
+  return new Date(`${tashkentIsoDate(0, now)}T00:00:00+05:00`).toISOString()
 }

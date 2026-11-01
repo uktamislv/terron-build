@@ -51,7 +51,7 @@ vi.mock('@/data/expensesRepo', () => ({
   listMyExpenses: vi.fn(async () => []),
   getMyExpenseCategoryUsage: vi.fn(async () => []),
 }))
-vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []) }))
+vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []), listMyMovementsSince: vi.fn(async () => []) }))
 vi.mock('@/data/transfersRepo', () => ({ listMyTransfers: vi.fn(async () => []), listIncomingTransfers: vi.fn(async () => []) }))
 vi.mock('@/data/inventoryRepo', () => ({ listCounts: vi.fn(async () => ({ rows: [], total: 0 })) }))
 vi.mock('@/data/bugReportsRepo', async (orig) => ({ ...(await orig<typeof import('@/data/bugReportsRepo')>()), listMyBugReports: vi.fn(async () => []) }))

@@ -15,6 +15,7 @@ import { defaultObjectId, type DraftErrorCode } from '@/domain/movements'
 import { toBaseQty, validateQtyInput } from '@/domain/units'
 import { t } from '@/i18n'
 import { errorText } from '@/i18n/errorText'
+import { errorCodeOf } from '@/data/errors'
 import { formatDateTime } from '@/lib/format'
 import { uuid } from '@/lib/uuid'
 import { BaseQtyBox } from '../entry/BaseQtyBox'
@@ -37,6 +38,7 @@ function CountItemForm({
   material,
   existing,
   onSaved,
+  onError,
   onCancel,
 }: {
   profile: Profile
@@ -44,6 +46,8 @@ function CountItemForm({
   material: Material
   existing: InventoryCountItem | null
   onSaved: (item: InventoryCountItem) => void
+  /** Saqlash xatosi — sanash qatorlari qayta o'qiladi (javobsiz saqlangan qator `existing` bo'lib keladi). */
+  onError?: () => void
   onCancel: () => void
 }) {
   const initialUnit = material.units.find((u) => u.id === existing?.unit_id) ?? material.units[0] ?? null
@@ -89,11 +93,12 @@ function CountItemForm({
     } catch (err) {
       haptic.error()
       setError(errorText(err))
+      onError?.()
     } finally {
       savingRef.current = false
       setSaving(false)
     }
-  }, [value, unitId, parsed, existing, newId, profile.company_id, countId, material.id, onSaved])
+  }, [value, unitId, parsed, existing, newId, profile.company_id, countId, material.id, onSaved, onError])
 
   const onMain = useCallback(() => void save(), [save])
   useMainButton(ti.save, onMain, false, saving)
@@ -155,6 +160,8 @@ function CountSession({
   const [savedText, setSavedText] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // Sinxron qulf: "Yakunlash" ikki marta bosilsa ham bitta so'rov
+  const submittingRef = useRef(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -196,10 +203,13 @@ function CountSession({
     [material],
   )
   const cancelItem = useCallback(() => setMaterialId(null), [])
+  const reloadItems = useCallback(() => setReloadKey((k) => k + 1), [])
   // Ro'yxatda — Telegram "Orqaga" sanashdan chiqadi (qoralama saqlangan); material ochiq bo'lsa — forma o'zi
   useBackButton(material ? null : onExit)
 
   const finish = async () => {
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -208,9 +218,16 @@ function CountSession({
       haptic.success()
       onFinished(result.hasShortage)
     } catch (err) {
+      // Avvalgi urinish (javobi kelmagan) allaqachon yakunlagan — yuborildi deb qabul qilinadi (natija yashirin)
+      if (errorCodeOf(err) === 'inventory_already_submitted') {
+        haptic.success()
+        onFinished(null)
+        return
+      }
       haptic.error()
       setSubmitError(errorText(err))
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
@@ -224,6 +241,7 @@ function CountSession({
         material={material}
         existing={byMaterial.get(material.id) ?? null}
         onSaved={onItemSaved}
+        onError={reloadItems}
         onCancel={cancelItem}
       />
     )

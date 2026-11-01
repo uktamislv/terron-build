@@ -1,7 +1,8 @@
 // Smeta qatorlarini ajratish (Batch 7). Sof funksiya, float yo'q.
 import { normalizeAlias } from '../aliases'
 import { abs, cmp, isNegative, isZero, mul, sub, type Dec } from '../decimal'
-import { cellText, cellToDec, numberToDec, type DecCell } from './cells'
+import { cellText, cellToDec, isAmbiguousNumberText, numberToDec, type DecCell } from './cells'
+import { isColumnNumberingRow } from './header'
 import { compactHeader } from './mapping'
 import type { Cell, ColumnMapping, EstimateField } from './types'
 
@@ -11,6 +12,8 @@ export type ParsedRowError =
   | 'qty_missing'
   | 'qty_invalid'
   | 'qty_not_positive'
+  | 'qty_ambiguous'
+  | 'price_ambiguous'
   | 'price_invalid'
   | 'sum_invalid'
   | 'unit_missing'
@@ -30,8 +33,11 @@ export interface ParsedRow {
   errors: ParsedRowError[]
 }
 
-/** Jami qatorlari — nom (normalizeAlias) shu so'zlar bilan boshlanadi. */
-const TOTAL_PREFIXES = ['итого', 'всего по', 'всего', 'jami']
+/**
+ * Jami qatorlari — nom (normalizeAlias) shu so'zlardan biri bilan BUTUN SO'Z sifatida boshlanadi
+ * ("Итого", "Всего по смете", "Jami: 5 000"; "Итоговая уборка" — yo'q).
+ */
+const TOTAL_LABEL = /^(?:итого|всего|jami)(?!\p{L})/u
 
 /** `sum` va `qty × price` farqi shundan ko'p bo'lsa — `sum_mismatch` (so'm). */
 const SUM_TOLERANCE: Dec = '1'
@@ -52,24 +58,7 @@ function parseType(c: Cell | undefined): 'ish' | 'material' | null {
 }
 
 function isTotalLabel(s: string): boolean {
-  const n = normalizeAlias(s)
-  return n !== '' && TOTAL_PREFIXES.some((p) => n.startsWith(p))
-}
-
-/**
- * Ustunlar raqamlari qatori (grand-smeta sarlavhasi ostidagi "1 | 2 | 3 | ... "):
- * kamida 3 ta bo'sh bo'lmagan katak, hammasi ketma-ket o'suvchi butun sonlar (+1 qadam).
- */
-function isColumnNumberingRow(row: Cell[]): boolean {
-  const values: number[] = []
-  for (const c of Array.from(row)) {
-    const t = cellText(c)
-    if (t === '') continue
-    if (!/^\d+$/.test(t)) return false
-    values.push(Number(t))
-  }
-  if (values.length < 3) return false
-  return values.every((v, i) => i === 0 || v === (values[i - 1] ?? NaN) + 1)
+  return TOTAL_LABEL.test(normalizeAlias(s))
 }
 
 function decValue(d: DecCell): Dec | null {
@@ -80,11 +69,14 @@ function decValue(d: DecCell): Dec | null {
  * Sarlavhadan keyingi qatorlarni ajratadi. Qoidalar (tartib bilan):
  * 1. `empty` — ustun raqamlari qatori ("1 | 2 | 3 ...") yoki butun qator bo'sh.
  * 2. `total` — nom (nom bo'sh bo'lsa — qatordagi birinchi raqam bo'lmagan matn, u `name` ga yoziladi)
- *    "итого", "всего по", "всего", "jami" bilan boshlanadi.
+ *    "итого", "всего", "jami" butun so'zi bilan boshlanadi VA qatorda miqdor ham, birlik ham yo'q
+ *    ("Итоговая уборка помещений | м2 | 120" — oddiy qator).
  * 3. `section` — nom bor, `qty`, `unit`, `price` bo'sh ("Раздел 1. ..."); moslangan ustunlar bo'sh,
  *    lekin boshqa ustunda matn bo'lsa ham bo'lim (o'sha matn `name` ga).
  * 4. Aks holda — qator. Xatolar: qty bo'sh/noto'g'ri/≤ 0, birlik bo'sh, narx noto'g'ri yoki manfiy,
- *    summa noto'g'ri → `invalid`. Nom bo'sh, lekin raqamlar bor → ham `invalid`.
+ *    summa noto'g'ri → `invalid`. Nom bo'sh, lekin raqamlar bor → ham `invalid`. Matn katakdagi
+ *    noaniq miqdor/narx ("1.500" — 1,5 yoki 1 500?; vergul — kasr: "2,500" = 2,5) → `qty_ambiguous` / `price_ambiguous`, `invalid`:
+ *    foydalanuvchi tuzatib (aniq qiymat) yoki o'tkazib yuborib hal qiladi.
  *    `sum_mismatch` (|sum − qty × price| > 1 so'm) — faqat ogohlantirish, `kind` `item` qoladi.
  */
 export function parseRows(rows: Cell[][], headerRow: number, mapping: ColumnMapping): ParsedRow[] {
@@ -131,7 +123,7 @@ export function parseRows(rows: Cell[][], headerRow: number, mapping: ColumnMapp
     // "Раздел 1. ..." yoki "Всего по смете" ko'pincha A ustunida turadi).
     const label =
       name !== '' ? name : (Array.from(row).map(cellText).find((t) => t !== '' && !/^[\d\s.,-]+$/.test(t)) ?? '')
-    if (isTotalLabel(label)) {
+    if (isTotalLabel(label) && qtyCell.state === 'empty' && unit === '') {
       result.push({ ...base, kind: 'total', name: label })
       continue
     }
@@ -149,9 +141,12 @@ export function parseRows(rows: Cell[][], headerRow: number, mapping: ColumnMapp
     if (qtyCell.state === 'empty') errors.push('qty_missing')
     else if (qtyCell.state === 'invalid') errors.push('qty_invalid')
     else if (isNegative(qtyCell.value) || isZero(qtyCell.value)) errors.push('qty_not_positive')
+    else if (isAmbiguousNumberText(get('qty'))) errors.push('qty_ambiguous')
     if (unit === '') errors.push('unit_missing')
     if (priceCell.state === 'invalid' || (priceCell.state === 'ok' && isNegative(priceCell.value))) {
       errors.push('price_invalid')
+    } else if (priceCell.state === 'ok' && isAmbiguousNumberText(get('price'))) {
+      errors.push('price_ambiguous')
     }
     if (sumCell.state === 'invalid') errors.push('sum_invalid')
 

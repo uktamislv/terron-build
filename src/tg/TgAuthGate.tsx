@@ -16,8 +16,10 @@ import {
   requestContact,
   stripLaunchParamsFromUrl,
 } from './telegram'
+import { loadTelegramSdk, shouldLoadTelegramSdk } from './sdkLoader'
 
 type GateState =
+  | 'loading'
   | 'outside'
   | 'checking'
   | 'need_contact'
@@ -129,13 +131,45 @@ function WebOnlyActions() {
  */
 export function TgAuthGate({ children, pollIntervalMs = 2000, pollTimeoutMs = 30000 }: Props) {
   const { profile, profileError, notice, refreshSession } = useAuth()
-  const [state, setState] = useState<GateState>(() => (isInsideTelegram() ? 'checking' : 'outside'))
+  // Avval Telegram SDK yuklanadi (faqat Mini App'da, dinamik) — keyin window.Telegram o'qiladi
+  const [state, setState] = useState<GateState>('loading')
+  // SDK yuklanmagani uchun 'error' — "Qayta urinish" yuklovchini qaytadan ishga tushiradi (tg-auth emas)
+  const [sdkFailed, setSdkFailed] = useState(false)
+  const [sdkAttempt, setSdkAttempt] = useState(0)
 
   // Mini App ochilishi bilan (kirishdan oldin ham): ready(), to'liq ekran, bizning ranglarimiz — aks holda
   // kirish / kontakt ekranlari Telegram mavzusi rangida va yarim oynada ko'rinardi
   useEffect(() => {
-    initTelegram()
-  }, [])
+    let alive = true
+    void loadTelegramSdk().then((loaded) => {
+      if (!alive) return
+      initTelegram()
+      if (isInsideTelegram()) {
+        setSdkFailed(false)
+        setState('checking')
+      } else if (!loaded && shouldLoadTelegramSdk()) {
+        // /tg yoki Telegram belgilari bor, lekin SDK yuklanmadi (sekin tarmoq) — qayta urinish mumkin
+        setSdkFailed(true)
+        setState('error')
+      } else {
+        // Telegram belgisi yo'q yoki SDK bor-u initData bo'sh (oddiy brauzer) — "Telegram orqali oching"
+        setSdkFailed(false)
+        setState('outside')
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [sdkAttempt])
+
+  const retry = () => {
+    if (sdkFailed) {
+      setState('loading')
+      setSdkAttempt((n) => n + 1)
+    } else {
+      setState('checking')
+    }
+  }
 
   // Birinchi tekshiruv (va "Qayta urinish")
   useEffect(() => {
@@ -192,6 +226,8 @@ export function TgAuthGate({ children, pollIntervalMs = 2000, pollTimeoutMs = 30
   }
 
   switch (state) {
+    case 'loading':
+      return <FullPageSpinner label={t.tg.gate.checking} />
     case 'outside':
       return (
         <Screen icon={<Send strokeWidth={1.5} />}>
@@ -296,7 +332,7 @@ export function TgAuthGate({ children, pollIntervalMs = 2000, pollTimeoutMs = 30
           <p role="alert" className={text}>
             {t.tg.gate.error}
           </p>
-          <Button size="lg" className="mt-2" onClick={() => setState('checking')}>
+          <Button size="lg" className="mt-2" onClick={retry}>
             {t.common.retry}
           </Button>
         </Screen>

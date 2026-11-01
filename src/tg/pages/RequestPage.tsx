@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '@/auth/authContext'
 import { ArrowLeftRight, ClipboardList } from 'lucide-react'
 import { Notice, RetryNotice, SegmentedControl, SkeletonRows } from '@/components/ui'
@@ -24,8 +24,17 @@ export function RequestPage() {
   // Batch 12 (L): materiallar foydalanish bo'yicha (kirim/chiqim ekranidagidek)
   const { ranked: materials, pinned } = useRankedMaterialsWithPins(catalog)
   // Batch 12 (K): bosh ekrandagi "Tugayotganlar" dan to'ldirish
+  // Bir marta o'qiladi: router holati darhol tozalanadi (qayta yuklash / orqaga qaytishda yana to'ldirilmasin),
+  // forma uni qo'ygach — sahifa ham unutadi (bo'lim almashtirilib forma qayta ochilsa bo'sh bo'ladi)
   const location = useLocation()
-  const prefill = readPrefill(location.state)
+  const navigate = useNavigate()
+  const [prefill, setPrefill] = useState(() => readPrefill(location.state))
+  const hadPrefillState = readPrefill(location.state) !== null
+  useEffect(() => {
+    if (!hadPrefillState) return
+    void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+  }, [hadPrefillState, navigate, location.pathname, location.search])
+  const clearPrefill = useCallback(() => setPrefill(null), [])
   const [tab, setTab] = useState<Tab>('request')
   const [mineKey, setMineKey] = useState(0)
   const onSaved = useCallback(() => setMineKey((k) => k + 1), [])
@@ -76,6 +85,7 @@ export function RequestPage() {
             materials={materials}
             pinnedIds={pinned}
             prefill={prefill}
+            onPrefillUsed={clearPrefill}
             onSaved={onSaved}
             onDirtyChange={setFormDirty}
           />

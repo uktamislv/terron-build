@@ -70,6 +70,12 @@ describe('resourceSummary', () => {
     expect(resourceSummary(parse(rows)).invalidRows).toBe(1)
   })
 
+  it('noaniq son bor qatorlar (reason ambiguous) — Excel raqamlari', () => {
+    const rows = [...RESOURCE_LRV.slice(0, 39), ['10.1', '000999', 'Qum', 'М3', '1', '1.500', 1, 1], ...RESOURCE_LRV.slice(39)]
+    expect(resourceSummary(parse(rows)).ambiguousRows).toEqual([40])
+    expect(resourceSummary(parse(RESOURCE_LRV)).ambiguousRows).toEqual([])
+  })
+
   it('SVOD (tur ustunlarisiz, jami qatorlari yo‘q): resurslar yig‘indisi, 0 yoki NaN yo‘q', () => {
     const parsed = parse(RESOURCE_SVOD)
     expect(parsed.totals.labor).toBeNull()

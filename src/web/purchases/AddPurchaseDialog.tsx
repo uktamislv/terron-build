@@ -73,6 +73,8 @@ export function AddPurchaseDialog({ onClose, onSaved }: { onClose: () => void; o
   const photo = usePhotoDraft()
   // super_admin — faol firma (yon menyudagi tanlagich), boshqalar — o'z firmasi
   const companyId = useCompanyId()
+  // super_admin boshqa firmada: o'z profili shu firmada yo'q — "Men" xaridor bo'la olmaydi (tarkibiy FK)
+  const foreignCompany = Boolean(me && companyId && me.company_id !== companyId)
 
   useEffect(() => {
     if (!companyId || !me) return
@@ -167,7 +169,19 @@ export function AddPurchaseDialog({ onClose, onSaved }: { onClose: () => void; o
     setErrors((er) => {
       const next = { ...er }
       for (const k of Object.keys(patch)) {
-        const field = (k === 'objectId' ? 'object' : k === 'materialId' ? 'material' : k === 'unitId' ? 'unit' : k.startsWith('supplier') ? 'supplier' : k) as AddPurchaseField
+        const field = (
+          k === 'objectId'
+            ? 'object'
+            : k === 'materialId'
+              ? 'material'
+              : k === 'unitId'
+                ? 'unit'
+                : k === 'buyerId'
+                  ? 'buyer'
+                  : k.startsWith('supplier')
+                    ? 'supplier'
+                    : k
+        ) as AddPurchaseField
         delete next[field]
       }
       return next
@@ -196,7 +210,7 @@ export function AddPurchaseDialog({ onClose, onSaved }: { onClose: () => void; o
     e?.preventDefault()
     if (!me || !companyId || !refs || saving || photo.preparing) return
     const nowIso = new Date().toISOString()
-    const result = validateAddPurchase(form, { nowIso, isAdmin })
+    const result = validateAddPurchase(form, { nowIso, isAdmin, buyerRequired: foreignCompany })
     if (!result.ok) {
       setErrors(result.errors)
       return
@@ -238,13 +252,15 @@ export function AddPurchaseDialog({ onClose, onSaved }: { onClose: () => void; o
     setSaveError(null)
     setDuplicate(false)
     try {
+      // Rasm — sotuvchidan oldin: yuklash xatosida yetim sotuvchi qolmasin. Yangi sotuvchi barcha
+      // tekshiruvlardan keyin; qayta urinishda bir xil id (supplierDraftId) — takrorlanmaydi.
+      const receiptPhotoPath = await photo.resolvePath(companyId)
       let supplierId: string | null = null
       if (form.supplierMode === 'existing') supplierId = form.supplierId
       if (form.supplierMode === 'new') {
         const same = refs.suppliers.find((s) => supplierKey(s.name) === supplierKey(form.supplierName))
         supplierId = same ? same.id : (await createSupplier({ id: supplierDraftId, companyId, name: form.supplierName })).id
       }
-      const receiptPhotoPath = await photo.resolvePath(companyId)
       const saved = await createPurchase({
         id: draftId,
         companyId,
@@ -421,8 +437,14 @@ export function AddPurchaseDialog({ onClose, onSaved }: { onClose: () => void; o
               onChange={(iso) => set({ date: iso })}
             />
             {isAdmin && (
-              <SelectField label={ta.buyer} hint={ta.buyerHint} value={form.buyerId} onChange={(v) => set({ buyerId: v })}>
-                <option value="">{ta.buyerMe}</option>
+              <SelectField
+                label={ta.buyer}
+                hint={ta.buyerHint}
+                value={form.buyerId}
+                error={errors.buyer ? ta.errors.buyer : null}
+                onChange={(v) => set({ buyerId: v })}
+              >
+                <option value="">{foreignCompany ? ta.buyerChoose : ta.buyerMe}</option>
                 {refs.buyers
                   .filter((b) => b.id !== me?.id)
                   .map((b) => (

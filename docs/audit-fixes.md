@@ -392,3 +392,28 @@ Migratsiya: `supabase/migrations/20261113000001_audit3_review_fixes.sql`. Testla
 | 4 | `evaluate_duplicate`: qidiruv ± oyna, belgi juftning keyingisiga (created_at, id). |
 | 10 | `dashboard_summary`, `dashboard_daily`, `spend_breakdown`, `norm_overview`, `notification_health`, `audit_feed`, `deleted_records` — oxirgi parametr `p_company_id uuid default null` (eski imzolar o'chirildi). Klient (`reportsRepo`, `historyRepo`, `companiesRepo`, `estimatesRepo`) `companyScopeArg()` ni uzatadi. |
 | E9 | `private.used_init_data`, `public.svc_use_init_data(text, timestamptz, integer)` (faqat service_role), `private.purge_used_init_data()` + pg_cron `terron-used-init-data-purge` (har soat). |
+
+---
+
+# 4-tur (baza)
+
+Migratsiya: `supabase/migrations/20261114000001_audit4_fixes.sql`. Testlar: `supabase/tests/sql/audit4_fixes.sql.test.ts`. Kutilgan natijasi ataylab o'zgargan eski testlar: `ops_batch4` (super_admin boshqa firma papkasiga yuklaydi), `audit3_fixes` (D16 imzosi `open_purchases_for_my_objects(uuid)`).
+
+| # | Nima o'zgardi |
+|---|---|
+| F1 | `profiles`: trigger `b_profiles_zz_phone_other_company` (BEFORE INSERT / UPDATE OF phone, company_id, deleted_at) — telefon boshqa firmada (tirik profil yoki auth bog'langan o'chirilgan profil, `svc_phone_in_other_company` sharti) bo'lsa `23505 phone_in_other_company`. Tekshiriladi: INSERT, telefon yoki firma o'zgarishi, o'chirilgan profilni tiklash. Telefon bo'yicha `pg_advisory_xact_lock` (poyga). Ruxsat qo'riqchilaridan keyin ishlaydi (`profile_protected` birinchi). Barcha kontekstlarda (veb, service_role, `create_company`). |
+| F2 | `tg_purchases_buyer_guard`: admin `buyer_id` ni almashtirsa va `payment_source` o'zgarmasa — manba yangi xaridor bo'yicha qayta aniqlanadi (xarajatlardagi D11 bilan bir xil). Qo'limdagi pul (`cash_balances`) shunga ko'ra o'zgaradi. |
+| F3 | `tg_purchases_auto_guard`, `tg_expenses_auto_guard`: foydalanuvchi sessiyasida fiskal belgi keshda topilsa `receipt_total := kesh.total`, `seller_tin := kesh.seller_tin` — null bo'lsa ham (klient qiymati saqlanmaydi, "summasi ma'lum chek" rasm majburiyatini chetlab o'tolmaydi). |
+| F4 | `public.open_purchases_for_my_objects(p_company_id uuid default null)` — super_admin faol firmasi (`private.scope_company`); boshqalar uchun e'tiborsiz. 0 argumentli imzo o'chirildi (argumentsiz chaqiruv ishlaydi). Grant: faqat `authenticated`. |
+| F5 | `private.report_company(uuid)` o'chirildi (hamma hisobot RPC'lari 2 argumentli variantni ishlatadi). |
+| F6 | `private.purchase_receipt_stats`, `purchase_unlinked_qty`, `purchase_has_receipt` — firma xarid qatoridan olinadi; `p_company_id` xaridniki bilan mos kelmasa — nol / null. Imzolar o'zgarmagan. |
+| F7 | Demo seed telefonlari `+998000000001..10` (operatorlarga ajratilmagan diapazon). |
+| F8 | `evaluate_due_purchases`: 60 kunlik oyna `greatest(purchased_at, created_at)` bo'yicha — admin ~59 kun orqaga sanalab kiritgan xarid ham baholanadi. |
+| F9 | `photos_insert`: super_admin istalgan mavjud (o'chirilmagan) firma papkasiga oddiy rasm yo'li formatida yuklaydi (`bug/` — faqat o'z firmasida). `photos_select` super_admin uchun allaqachon barcha firmalar; UPDATE / DELETE siyosati yo'q. |
+| F10 | `auth.users` trigger `terron_block_tg_password` (BEFORE UPDATE OF encrypted_password, `private.tg_auth_users_block_tg_password`, security definer, `search_path = ''`): `raw_app_meta_data.kind = 'tg'` (yoki kind yo'q, `tg_user_id` bor) bo'lgan akkauntga parol yozilsa — `42501 tg_password_forbidden`. YANGI qatorning kind'i tekshiriladi: admin-users `set_login` avval metadata (`kind: 'web'`), keyin parol yozadi. Parolni tozalash (null / bo'sh) va o'chirish — ruxsat. |
+
+## Cheklovlar (4-tur)
+
+- F1: oldindan mavjud to'qnashuvlar (trigger'dan oldin kiritilgan) o'zgarmaydi — faqat telefon / firma o'zgarganda yoki tiklashda tekshiriladi.
+- F10: GoTrue trigger xatosini umumiy "Database error updating user" (500) sifatida qaytaradi — klient matnni hint bo'yicha emas, umumiy xato sifatida ko'rsatadi. PGlite testi faqat jadval triggerini tekshiradi (GoTrue yo'q).
+- F4: oyna hali `purchased_at` bo'yicha (F8 dagi `created_at` qo'shilmagan) — orqa sanali (> 60 kun) xarid Mini App ro'yxatida ko'rinmaydi.

@@ -689,7 +689,7 @@ describe('D16: open_purchases_for_my_objects()', () => {
   })
 
   it('anon — execute yo`q', async () => {
-    expect(await scalar<boolean>(db, `select has_function_privilege('anon', 'public.open_purchases_for_my_objects()', 'execute')`)).toBe(false)
+    expect(await scalar<boolean>(db, `select has_function_privilege('anon', 'public.open_purchases_for_my_objects(uuid)', 'execute')`)).toBe(false)
   })
 })
 

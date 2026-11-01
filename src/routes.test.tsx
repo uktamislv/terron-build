@@ -190,7 +190,7 @@ describe('majburiy parol o‘zgartirish', () => {
   })
 
   it('parollar mos kelmasa — xato; mos kelsa — changePassword va panel ochiladi', async () => {
-    repo.changePassword.mockResolvedValue(undefined)
+    repo.changePassword.mockResolvedValue('ok')
     renderAt('/')
     await screen.findByRole('heading', { name: t.password.forcedTitle })
     fireEvent.change(screen.getByLabelText(t.password.newPassword), { target: { value: 'yangi-parol-1' } })
@@ -204,6 +204,21 @@ describe('majburiy parol o‘zgartirish', () => {
     fireEvent.click(screen.getByRole('button', { name: t.password.submit }))
     await waitFor(() => expect(repo.changePassword).toHaveBeenCalledWith('yangi-parol-1'))
     expect(await screen.findByRole('heading', { name: t.reports.title })).toBeInTheDocument()
+  })
+
+  it('parol o‘zgardi, lekin sessiya berilmadi ("relogin") — kirish sahifasida tushuntirish', async () => {
+    renderAt('/')
+    await screen.findByRole('heading', { name: t.password.forcedTitle })
+    // Server session: null — repo lokal sessiyani yopadi
+    repo.changePassword.mockImplementation(async () => {
+      repo.getSession.mockResolvedValue(null)
+      return 'relogin'
+    })
+    fireEvent.change(screen.getByLabelText(t.password.newPassword), { target: { value: 'yangi-parol-1' } })
+    fireEvent.change(screen.getByLabelText(t.password.repeatPassword), { target: { value: 'yangi-parol-1' } })
+    fireEvent.click(screen.getByRole('button', { name: t.password.submit }))
+    expect(await screen.findByText(t.auth.passwordChangedRelogin)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: t.auth.title })).toBeInTheDocument()
   })
 
   it('oddiy sessiyada header’da "Parolni o‘zgartirish" dialogi', async () => {

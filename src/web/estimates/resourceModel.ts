@@ -56,6 +56,8 @@ export interface ResourceSummary {
   laborMachineRows: number
   /** O'qib bo'lmagan (xato) qatorlar — o'tkazildi. */
   invalidRows: number
+  /** Noaniq son ("1.500" — 1,5 yoki 1 500?) bor qatorlar (Excel raqami) — hal qilinmaguncha saqlanmaydi. */
+  ambiguousRows: number[]
 }
 
 function rowSum(r: ResourceParseResult['resources'][number]): Dec {
@@ -90,6 +92,7 @@ export function resourceSummary(parsed: ResourceParseResult): ResourceSummary {
     },
     laborMachineRows: byKind.labor + byKind.machine,
     invalidRows: parsed.skipped.filter((r) => r.reason === 'invalid').length,
+    ambiguousRows: parsed.skipped.filter((r) => r.reason === 'ambiguous').map((r) => r.rowNumber),
   }
 }
 

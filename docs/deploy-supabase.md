@@ -77,6 +77,10 @@ Veb paneldan (Foydalanuvchilar → Login berish) email kiritilsa, akkaunt **`ema
 
 Parolni almashtirish (`must_change_password`): belgi `app_metadata` da turadi va uni faqat `admin-users` funksiyasi (`change_password` amali, foydalanuvchining o'z JWT'si bilan) olib tashlaydi — foydalanuvchi uni `auth.updateUser` bilan o'zi o'chira olmaydi. Parol server tomonida (admin API) o'rnatilgani uchun GoTrue'ning **Secure password change** ("yaqinda kirgan bo'lish") tekshiruvi bu yo'lda ishlamaydi — amalda kirish sessiyasi talab qilinadi.
 
+GoTrue admin API bilan parol o'rnatilganda foydalanuvchining **barcha sessiyalari o'chiriladi** (boshqa qurilmalar ham chiqib ketadi). Shuning uchun `change_password` javobida yangi sessiya qaytadi: `{ ok: true, session: { access_token, refresh_token, expires_at } | null }` — klient uni `setSession` bilan saqlaydi; `session: null` bo'lsa (parol o'rnatilgan, lekin sessiya berilmadi) foydalanuvchi yangi parol bilan qayta kiradi.
+
+Telegram orqali bog'langan xodimga veb login berilsa (`set_login`), uning auth akkaunti veb akkauntga aylanadi: `app_metadata.kind = 'web'`, `tg_user_id` olib tashlanadi. GoTrue admin yangilashda parolni metadata'dan oldin yozgani uchun `admin-users` avval metadata'ni, keyin parolni yangilaydi (parolni `kind = 'tg'` akkauntga qo'yishni bloklovchi trigger bilan mos).
+
 Authentication → **URL Configuration** → Site URL: `https://terron-build.terron-build.workers.dev`
 
 ## 4. Birinchi admin
@@ -125,7 +129,7 @@ npx supabase functions deploy tg-auth tg-bot admin-users tg-dispatch receipt-loo
 
 | Funksiya | Ishonch |
 |---|---|
-| `tg-auth` | initData HMAC imzosi (15 daqiqa muddat, takroriy ishlatishdan himoya) |
+| `tg-auth` | initData HMAC imzosi (15 daqiqa muddat, takroriy ishlatishdan himoya). Takroriylik bazada (`svc_use_init_data`) tekshiriladi; tekshirib bo'lmasa kirish rad etiladi (503 `replay_check_unavailable`) — avval migratsiyalarni qo'llang |
 | `tg-bot` | `X-Telegram-Bot-Api-Secret-Token` (webhook siri) |
 | `admin-users`, `receipt-lookup`, `photo-hash` | foydalanuvchi JWT'si — `auth.getUser(jwt)` (anon kalit → 401) |
 | `tg-dispatch` | `x-dispatch-secret` = Vault'dagi `tg_dispatch_secret` (faqat baza chaqiradi) |

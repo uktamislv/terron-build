@@ -301,6 +301,8 @@ export function MinePage() {
     haptic.success()
     setDone(text)
     setOpenKey(null)
+    // Havoladan ochilgan yozuv tuzatilgach/bekor qilingach qayta ochilmasin
+    setPendingLink(null)
     reload()
   }
 

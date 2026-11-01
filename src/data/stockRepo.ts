@@ -6,13 +6,21 @@ import type { StockBalance } from './types'
 
 const STOCK_COLUMNS = 'company_id, object_id, material_id, qty_base::text, last_movement_at'
 
-/** Qoldiq (`stock_balances` view, RLS chaqiruvchi huquqida). Nomlar sahifada katalogdan qo'shiladi. */
-export async function listStock(filters: { objectId?: string } = {}): Promise<StockBalance[]> {
-  let q = scopeCompany(getSupabase().from('stock_balances').select(STOCK_COLUMNS))
-  if (filters.objectId) q = q.eq('object_id', filters.objectId)
-  const { data, error } = await q.order('object_id').order('material_id')
-  if (error) throw toRepoError(error)
-  return (data ?? []) as unknown as StockBalance[]
+/**
+ * Qoldiq (`stock_balances` view, RLS chaqiruvchi huquqida). Nomlar sahifada katalogdan qo'shiladi.
+ * Server bitta javobda ko'pi bilan 1000 qator beradi — 1000 tadan bo'lib hammasi yuklanadi.
+ */
+export function listStock(filters: { objectId?: string } = {}): Promise<StockBalance[]> {
+  return fetchAll(
+    async (req) => {
+      let q = scopeCompany(getSupabase().from('stock_balances').select(STOCK_COLUMNS))
+      if (filters.objectId) q = q.eq('object_id', filters.objectId)
+      const { data, error } = await q.order('object_id').order('material_id').range(req.from, req.to)
+      if (error) throw toRepoError(error)
+      return { rows: (data ?? []) as unknown as StockBalance[], total: null }
+    },
+    { keyOf: (r) => `${r.object_id}:${r.material_id}` },
+  )
 }
 
 /** Eksport: barcha qoldiq qatorlari (1000 tadan, ≤ 50 000). */

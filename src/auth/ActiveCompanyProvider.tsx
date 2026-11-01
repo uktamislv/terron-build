@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { listCompanies, type CompanyRow } from '@/data/companiesRepo'
 import { setCompanyScope } from '@/data/companyScope'
+import { errorText } from '@/i18n/errorText'
 import { useAuth } from './authContext'
 import {
   ActiveCompanyContext,
@@ -24,11 +25,16 @@ export function ActiveCompanyProvider({ children }: { children: ReactNode }) {
     companyId: isSuper && profileId ? readStoredCompany(profileId) : null,
   }))
   const [companies, setCompanies] = useState<CompanyRow[] | null>(null)
+  const [companiesError, setCompaniesError] = useState<string | null>(null)
+  // Hozirgina tanlangan, lekin joriy ro'yxatda hali yo'q firma (masalan yangi yaratilgan) — ro'yxat qayta
+  // yuklanguncha ishoniladi; aks holda bir lahzaga o'z firmasiga qaytib ketardi
+  const [trusted, setTrusted] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [switchCount, setSwitchCount] = useState(0)
 
   // Boshqa foydalanuvchi kirdi — uning saqlangan tanlovi
   const current = stored.profileId === profileId ? stored.companyId : isSuper && profileId ? readStoredCompany(profileId) : null
-  const companyId = isSuper ? resolveActiveCompany(current, own, companies) : own
+  const companyId = isSuper ? resolveActiveCompany(current, own, companies, trusted) : own
 
   // Render paytida (bolalar effektlaridan oldin): ro'yxat so'rovlari birinchi yuklanishdayoq to'g'ri firma
   // bo'yicha. Qiymat idempotent — qayta render xavfsiz. Effekt cleanup'ida tozalanmaydi: React avval barcha
@@ -40,8 +46,14 @@ export function ActiveCompanyProvider({ children }: { children: ReactNode }) {
     if (!isSuper) return
     let alive = true
     listCompanies()
-      .then((list) => alive && setCompanies(list))
-      .catch(() => undefined)
+      .then((list) => {
+        if (!alive) return
+        setCompanies(list)
+        setCompaniesError(null)
+        // Yangi ro'yxat (tanlovdan keyin so'ralgan) — endi ro'yxatning o'zi hal qiladi
+        setTrusted(null)
+      })
+      .catch((err: unknown) => alive && setCompaniesError(errorText(err)))
     return () => {
       alive = false
     }
@@ -52,14 +64,27 @@ export function ActiveCompanyProvider({ children }: { children: ReactNode }) {
       if (!isSuper || !profileId) return
       writeStoredCompany(profileId, id)
       setStored({ profileId, companyId: id })
+      setSwitchCount((n) => n + 1)
+      if (!companies?.some((c) => c.id === id)) {
+        setTrusted(id)
+        setReloadKey((k) => k + 1)
+      }
     },
-    [isSuper, profileId],
+    [isSuper, profileId, companies],
   )
   const reloadCompanies = useCallback(() => setReloadKey((k) => k + 1), [])
 
   const value = useMemo<ActiveCompanyState>(
-    () => ({ companyId, canSwitch: isSuper, companies: companies ?? [], setCompanyId, reloadCompanies }),
-    [companyId, isSuper, companies, setCompanyId, reloadCompanies],
+    () => ({
+      companyId,
+      canSwitch: isSuper,
+      companies: companies ?? [],
+      companiesError,
+      setCompanyId,
+      switchCount,
+      reloadCompanies,
+    }),
+    [companyId, isSuper, companies, companiesError, setCompanyId, switchCount, reloadCompanies],
   )
 
   return <ActiveCompanyContext.Provider value={value}>{children}</ActiveCompanyContext.Provider>

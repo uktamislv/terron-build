@@ -94,18 +94,35 @@ export function onAuthChange(cb: (session: AuthSession | null) => void): () => v
 /**
  * Parolni o'zgartiradi va "majburiy o'zgartirish" belgisini olib tashlaydi (audit 3, E3).
  * Belgi `app_metadata` da — uni faqat server o'zgartiradi, shuning uchun parol `admin-users`
- * (`change_password`, o'z JWT bilan) orqali o'rnatiladi. Keyin sessiya yangilanadi — yangi JWT da
- * belgi olib tashlangan bo'ladi.
+ * (`change_password`, o'z JWT bilan) orqali o'rnatiladi. Parol o'zgarganda server barcha eski
+ * sessiyalarni yopadi va yangisini qaytaradi (audit 4) — u o'rnatiladi, yangi JWT da belgi yo'q.
+ * Server sessiya bera olmasa (`session: null`) — parol o'zgargan, lokal sessiya yopiladi va
+ * foydalanuvchi yangi parol bilan qayta kiradi.
  */
-export async function changePassword(password: string): Promise<void> {
+/**
+ * `'ok'` — parol o'zgartirildi, yangi sessiya o'rnatildi. `'relogin'` — parol o'zgartirildi, lekin server
+ * sessiya bera olmadi (`session: null`): qurilmadagi sessiya yopildi, foydalanuvchi qayta kiradi.
+ */
+export type ChangePasswordResult = 'ok' | 'relogin'
+
+export async function changePassword(password: string): Promise<ChangePasswordResult> {
   if (password.length < MIN_PASSWORD_LENGTH) throw new RepoError('weak_password')
-  const res = await invokeFunction<{ ok: true }>('admin-users', { action: 'change_password', password })
+  const res = await invokeFunction<{ ok: true; session?: { access_token: string; refresh_token: string } | null }>(
+    'admin-users',
+    { action: 'change_password', password },
+  )
   if (!res.ok) {
     if (res.network) throw new RepoError('network')
     throw new RepoError(setLoginErrorCode(res.status, res.body?.error), res.body?.error)
   }
-  const { error } = await getSupabase().auth.refreshSession()
+  const fresh = res.data?.session
+  if (!fresh) {
+    await getSupabase().auth.signOut({ scope: 'local' })
+    return 'relogin'
+  }
+  const { error } = await getSupabase().auth.setSession({ access_token: fresh.access_token, refresh_token: fresh.refresh_token })
   if (error) throw toRepoError(error)
+  return 'ok'
 }
 
 /**

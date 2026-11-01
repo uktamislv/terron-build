@@ -16,7 +16,12 @@ export type PriceDirection = 'ok' | 'high' | 'low'
 export interface PriceInput {
   /** Joriy xaridning `price_per_base`. */
   pricePerBase: Dec
-  /** Shu materialning oxirgi N ta (shu xariddan oldingi, o'chirilmagan) xaridi. */
+  /**
+   * Shu materialning oxirgi N ta (shu xariddan oldingi, o'chirilmagan) xaridi — faqat `total_amount > 0`.
+   * Muhim: bazada `total_amount > 0` filtri LIMIT N dan OLDIN qo'llanadi, ya'ni bu oxirgi N ta PULLIK
+   * xarid. Chaqiruvchi avval bepullarni chiqarib, keyin N tasini olishi kerak (aks holda bepul
+   * xaridlar oynadan joy egallaydi va o'rtacha bazadagidan farq qiladi).
+   */
   lastN: PricePoint[]
   /** Shu materialning oxirgi 90 kundagi (shu xariddan oldingi, o'chirilmagan) xaridlari. */
   last90: PricePoint[]

@@ -19,3 +19,19 @@ export function ensureSameDraft<T>(existing: T, same: boolean): T {
   if (!same) throw new RepoError('draft_conflict')
   return existing
 }
+
+/** Bir xil vaqt (ISO satrlar, aniqlik farqi — "…05:00:00Z" va "…05:00:00.000+00:00"). Yuborilmagan — teng. */
+export function sameInstant(existing: string | null | undefined, sent: string | null | undefined): boolean {
+  if (!sent) return true
+  if (!existing) return false
+  const a = Date.parse(existing)
+  const b = Date.parse(sent)
+  // O'qib bo'lmaydigan format — bu maydon bo'yicha farq deb hisoblanmaydi (asosiy maydonlar baribir solishtiriladi)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return true
+  return a === b
+}
+
+/** Ixtiyoriy matn / id: bo'sh va null — bir xil. */
+export function sameOptional(existing: string | null | undefined, sent: string | null | undefined): boolean {
+  return (existing || null) === (sent || null)
+}

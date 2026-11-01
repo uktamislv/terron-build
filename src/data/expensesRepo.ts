@@ -1,7 +1,7 @@
 // Xarajatlar (ombordan tashqari: oziq-ovqat, yoqilg'i, transport …) — docs/expenses-design.md.
 // Qoldiqqa ta'sir qilmaydi; podotchet xarajat to'lovchining qo'lidagi puldan ayiriladi (server).
 // Tuzatish va bekor qilish — `correct_entry('expenses', …)` / `cancel_own_entry` (src/data/correctionsRepo.ts).
-import { decEq, ensureSameDraft } from './draftConflict'
+import { decEq, ensureSameDraft, sameInstant, sameOptional } from './draftConflict'
 import { isPkeyConflict, toRepoError } from './errors'
 import { chunkOpts, fetchAll, inChunks, type ChunkOpts } from './fetchAll'
 import { geoColumns, GEO_SELECT } from './geo'
@@ -132,8 +132,8 @@ async function finish(raw: RawExpense[], alerts = true): Promise<Expense[]> {
 
 /**
  * Xarajat yaratadi. Idempotent: oldingi urinish aslida saqlangan bo'lsa, shu `id` bilan `expenses_pkey`
- * 23505 keladi — unda saqlangan qator o'qib qaytariladi; boshqa yozuv bo'lsa (tur, obyekt yoki summa farq
- * qiladi) — `draft_conflict`.
+ * 23505 keladi — unda saqlangan qator o'qib qaytariladi; boshqa yozuv bo'lsa (tur, obyekt, summa, sana
+ * (yuborilgan bo'lsa), sotuvchi, izoh yoki chek farq qiladi) — `draft_conflict`.
  */
 export async function createExpense(input: NewExpense): Promise<Expense> {
   const row: Record<string, unknown> = {
@@ -168,7 +168,11 @@ export async function createExpense(input: NewExpense): Promise<Expense> {
           existing,
           existing.category_id === input.categoryId &&
             (existing.object_id ?? null) === (input.objectId || null) &&
-            decEq(existing.amount, input.amount),
+            decEq(existing.amount, input.amount) &&
+            sameInstant(existing.spent_at, input.spentAt) &&
+            sameOptional(existing.supplier_id, input.supplierId) &&
+            sameOptional(existing.note, clean(input.note)) &&
+            sameOptional(existing.receipt_fiscal_sign, input.receipt?.fiscalSign),
         )
       }
     }

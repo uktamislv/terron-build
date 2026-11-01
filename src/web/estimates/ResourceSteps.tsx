@@ -70,6 +70,9 @@ export function ResourceBanner({
       {summary.laborMachineRows > 0 && <p className="text-sm text-ink">{tr.skippedLaborMachine(summary.laborMachineRows)}</p>}
       {summary.byKind.unknown > 0 && <p className="text-sm text-ink">{tr.unknownNote(summary.byKind.unknown)}</p>}
       {summary.invalidRows > 0 && <Notice tone="warn">{tr.invalidRows(summary.invalidRows)}</Notice>}
+      {summary.ambiguousRows.length > 0 && (
+        <Notice tone="danger">{tr.ambiguousRows(summary.ambiguousRows.join(', '))}</Notice>
+      )}
       {dropped > 0 && <Notice tone="warn">{tr.dropped(dropped)}</Notice>}
     </section>
   )

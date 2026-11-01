@@ -42,7 +42,7 @@ export function emptyPurchaseForm(today: string): AddPurchaseForm {
   }
 }
 
-export type AddPurchaseField = 'object' | 'material' | 'unit' | 'qty' | 'total' | 'supplier' | 'date'
+export type AddPurchaseField = 'object' | 'material' | 'unit' | 'qty' | 'total' | 'supplier' | 'date' | 'buyer'
 export type AddPurchaseError = QtyError | 'required' | 'invalid'
 
 export interface AddPurchaseValue {
@@ -54,7 +54,11 @@ export interface AddPurchaseValue {
 
 export function validateAddPurchase(
   f: AddPurchaseForm,
-  opts: { nowIso: string; isAdmin: boolean },
+  /**
+   * `buyerRequired` — super_admin boshqa firmada: "Men" (o'z profili) shu firmada yo'q (tarkibiy tashqi
+   * kalit), xaridor aniq tanlanishi shart.
+   */
+  opts: { nowIso: string; isAdmin: boolean; buyerRequired?: boolean },
 ): { ok: true; value: AddPurchaseValue } | { ok: false; errors: Partial<Record<AddPurchaseField, AddPurchaseError>> } {
   const errors: Partial<Record<AddPurchaseField, AddPurchaseError>> = {}
   if (!f.objectId) errors.object = 'required'
@@ -70,6 +74,7 @@ export function validateAddPurchase(
   }
   if (f.supplierMode === 'existing' && !f.supplierId) errors.supplier = 'required'
   if (f.supplierMode === 'new' && !f.supplierName.trim()) errors.supplier = 'required'
+  if (opts.buyerRequired && !f.buyerId) errors.buyer = 'required'
   let purchasedAt: string | null | undefined = null
   if (!f.date) errors.date = 'required'
   else {

@@ -18,7 +18,8 @@ import { listProfiles } from './profilesRepo'
 import { listPurchases } from './purchasesRepo'
 import { listRequests } from './requestsRepo'
 import { listStock } from './stockRepo'
-import { listSuppliers } from './suppliersRepo'
+import { countPurchasesBySupplier, listSuppliers } from './suppliersRepo'
+import { listNormUsage } from './normsRepo'
 import { listTransfers } from './transfersRepo'
 
 type Call = [string, ...unknown[]]
@@ -84,6 +85,9 @@ const LISTS: [string, () => Promise<unknown>][] = [
   ['alerts', () => listAlerts()],
   ['material_requests', () => listRequests()],
   ['transfers', () => listTransfers()],
+  // Audit 4 (W3): sahifalangan ro'yxatlar ham faol firma bo'yicha
+  ['purchases', () => countPurchasesBySupplier()],
+  ['norm_usage', () => listNormUsage({ objectIds: ['o1'], materialIds: ['m1'] })],
 ]
 
 describe('companyScope', () => {

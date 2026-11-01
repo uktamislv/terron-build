@@ -19,3 +19,27 @@ export function paramId(params: URLSearchParams, key: string): string {
   const v = params.get(key) ?? ''
   return isUuid(v) ? v : ''
 }
+
+/**
+ * Firmaga bog'liq id filtrlari (obyekt, material, tur, yozuv, xarajat, xarid, xodim, sotuvchi, so'rov).
+ * super_admin firmani almashtirganda bular boshqa firmaga tegishli bo'lib qoladi — olib tashlanadi.
+ */
+export const COMPANY_SCOPED_PARAMS = [
+  'object',
+  'material',
+  'category',
+  'record',
+  'expense',
+  'purchase',
+  'actor',
+  'supplier',
+  'request',
+] as const
+
+/** Firmaga bog'liq parametrlar olib tashlangan nusxa; olib tashlanadigan narsa yo'q — null. */
+export function stripCompanyScopedParams(params: URLSearchParams): URLSearchParams | null {
+  if (!COMPANY_SCOPED_PARAMS.some((k) => params.has(k))) return null
+  const next = new URLSearchParams(params)
+  for (const k of COMPANY_SCOPED_PARAMS) next.delete(k)
+  return next
+}

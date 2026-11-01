@@ -83,13 +83,14 @@ export function useOverlay(
       if (stack[stack.length - 1] === onKey) onKey(e)
     }
     document.addEventListener('keydown', handler)
-    const prevOverflow = document.body.style.overflow
-    if (lockScroll) document.body.style.overflow = 'hidden'
+    // Faqat vertikal: `overflow` qisqa yozuvi TgLayout'ning `overflowX: clip` ini ham o'chirib yuborardi
+    const prevOverflowY = document.body.style.overflowY
+    if (lockScroll) document.body.style.overflowY = 'hidden'
     return () => {
       document.removeEventListener('keydown', handler)
       const i = stack.lastIndexOf(onKey)
       if (i >= 0) stack.splice(i, 1)
-      if (lockScroll) document.body.style.overflow = prevOverflow
+      if (lockScroll) document.body.style.overflowY = prevOverflowY
       if (previous && document.contains(previous) && shouldRestoreFocus(previous)) previous.focus({ preventScroll: true })
     }
   }, [ref, trap, lockScroll])

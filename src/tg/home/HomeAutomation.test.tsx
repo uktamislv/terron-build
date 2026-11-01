@@ -43,7 +43,7 @@ vi.mock('@/data/materialsRepo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/data/materialsRepo')>()),
   listMaterials: vi.fn(),
 }))
-vi.mock('@/data/movementsRepo', () => ({ listMyMovements: vi.fn(async () => []) }))
+vi.mock('@/data/movementsRepo', () => ({ listMyMovements: vi.fn(async () => []), listMyMovementsSince: vi.fn(async () => []) }))
 vi.mock('@/data/forecastRepo', () => ({ getStockForecast: vi.fn() }))
 vi.mock('@/data/companiesRepo', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/data/companiesRepo')>()

@@ -1,4 +1,4 @@
-import { decEq, ensureSameDraft } from './draftConflict'
+import { decEq, ensureSameDraft, sameInstant, sameOptional } from './draftConflict'
 import { isPkeyConflict, toRepoError } from './errors'
 import { chunkOpts, fetchAll, inChunks, type ChunkOpts } from './fetchAll'
 import { softDeleteById, updateById } from './rowUpdate'
@@ -122,8 +122,8 @@ function clean(value: string | null | undefined): string | null {
 /**
  * Xarid yaratadi. Javob — saqlangan qator (bazada hisoblangan narxlar bilan).
  * Idempotent: oldingi urinish aslida saqlangan bo'lsa, shu `id` bilan `purchases_pkey` 23505 keladi —
- * unda saqlangan qator o'qib qaytariladi; boshqa yozuv bo'lsa (obyekt, material, birlik, miqdor yoki
- * summa farq qiladi) — `draft_conflict`.
+ * unda saqlangan qator o'qib qaytariladi; boshqa yozuv bo'lsa (obyekt, material, birlik, miqdor, summa,
+ * sana (yuborilgan bo'lsa), sotuvchi, izoh yoki chek farq qiladi) — `draft_conflict`.
  */
 export async function createPurchase(input: NewPurchase): Promise<Purchase> {
   const row: Record<string, unknown> = {
@@ -163,7 +163,11 @@ export async function createPurchase(input: NewPurchase): Promise<Purchase> {
             existing.material_id === input.materialId &&
             existing.unit_id === input.unitId &&
             decEq(existing.qty_input, input.qtyInput) &&
-            decEq(existing.total_amount, input.totalAmount),
+            decEq(existing.total_amount, input.totalAmount) &&
+            sameInstant(existing.purchased_at, input.purchasedAt) &&
+            sameOptional(existing.supplier_id, input.supplierId) &&
+            sameOptional(existing.note, clean(input.note)) &&
+            sameOptional(existing.receipt_fiscal_sign, input.receipt?.fiscalSign),
         )
       }
     }

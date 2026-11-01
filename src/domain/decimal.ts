@@ -25,7 +25,8 @@ function pow10(n: number): bigint {
 
 /** `maxLength` — faqat foydalanuvchi kiritishi (parseDec) uchun; ichki hisoblar cheklanmaydi. */
 function parseRaw(input: string, maxLength = Infinity): Raw | null {
-  const s = input.replace(SPACE_RE, '')
+  // U+2212 (matematik minus — `formatDecUz` chiqishi, nusxa-joylash) oddiy '-' ga
+  const s = input.replace(SPACE_RE, '').replace(/−/g, '-')
   if (s.length > maxLength) return null
   const m = DEC_RE.exec(s)
   if (!m) return null

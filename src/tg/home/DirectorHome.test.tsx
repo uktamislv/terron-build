@@ -46,7 +46,7 @@ vi.mock('@/data/alertsRepo', () => ({
   ),
 }))
 
-vi.mock('@/data/movementsRepo', () => ({ listMyMovements: vi.fn(async () => []) }))
+vi.mock('@/data/movementsRepo', () => ({ listMyMovements: vi.fn(async () => []), listMyMovementsSince: vi.fn(async () => []) }))
 vi.mock('../telegram', () => ({
   getWebApp: () => null,
   haptic: { tap: vi.fn(), success: vi.fn(), error: vi.fn(), select: vi.fn() },

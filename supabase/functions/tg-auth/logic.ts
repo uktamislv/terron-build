@@ -50,10 +50,11 @@ export interface TgAuthDeps extends AuthAdminDeps {
   replayGuard?: InitDataReplayGuard
   /**
    * Audit 3 (E9): izolyatlararo umumiy himoya (DB: `svc_use_init_data`). `true` — ishlatish mumkin
-   * (yangi yoki grace ichida takror), `false` — qayta ishlatish, `null` — jadval / funksiya hali yo'q
-   * (faqat izolyat xotirasidagi himoya ishlaydi). Xato tashlasa — log, kirish to'xtamaydi.
+   * (yangi yoki grace ichida takror), `false` — qayta ishlatish.
+   * 4-tur: migratsiya qo'llangan — xato (funksiya / jadval yo'q ham) tashlanadi va kirish YOPIQ holda
+   * rad etiladi: 503 `replay_check_unavailable` (fail-closed, klient "qayta urinish"ni ko'rsatadi).
    */
-  sharedReplayCheck?: (hash: string, expiresAtMs: number, graceMs: number) => Promise<boolean | null>
+  sharedReplayCheck?: (hash: string, expiresAtMs: number, graceMs: number) => Promise<boolean>
   /**
    * Muvaffaqiyatli kirish — `svc_touch_chat(p_chat_id)` (shaxsiy chat id = Telegram user id).
    * Xato — faqat log.
@@ -99,6 +100,15 @@ export class InitDataReplayGuard {
     this.seen.set(key, { firstSeenMs: nowMs, expiresAtMs })
     this.evict(nowMs)
     return true
+  }
+
+  /**
+   * 4-tur: shu so'rov `use()` bilan endigina qo'shgan yozuvni olib tashlaydi (umumiy tekshiruv
+   * ishlamadi — sessiya berilmadi, foydalanuvchi shu initData bilan qayta urina olsin).
+   * Avvalroq ko'rilgan yozuv (boshqa `firstSeenMs`) tegilmaydi.
+   */
+  release(key: string, firstSeenMs: number): void {
+    if (this.seen.get(key)?.firstSeenMs === firstSeenMs) this.seen.delete(key)
   }
 
   get size(): number {
@@ -209,21 +219,29 @@ export async function handleTgAuth(body: unknown, deps: TgAuthDeps): Promise<Han
 
     // Yangi sessiya: shu initData bilan avval sessiya berilgan bo'lsa (grace'dan keyin) — rad.
     const hash = initDataHash(initData)
+    const guardNowMs = deps.now()
     if (deps.replayGuard !== undefined && hash !== null) {
-      const nowMs = deps.now()
       const expiresAtMs = (verified.authDate + maxAgeSec) * 1000
-      if (!deps.replayGuard.use(hash, nowMs, expiresAtMs)) {
+      if (!deps.replayGuard.use(hash, guardNowMs, expiresAtMs)) {
         deps.log('warn', 'tg-auth: initData qayta ishlatildi', { telegram_user_id: tgUserId })
         return rejectError('init_data_replayed')
       }
     }
-    // Izolyatlararo (DB) tekshiruv — jadval bo'lsa
+    // Izolyatlararo (DB) tekshiruv. 4-tur: fail-closed — tekshirib bo'lmasa sessiya berilmaydi.
     if (deps.sharedReplayCheck !== undefined && hash !== null) {
       let fresh: boolean | null = null
       try {
         fresh = await deps.sharedReplayCheck(hash, (verified.authDate + maxAgeSec) * 1000, REPLAY_GRACE_MS)
       } catch (e) {
-        deps.log('warn', 'tg-auth: umumiy replay tekshiruvi xatosi', { error: errMessage(e), telegram_user_id: tgUserId })
+        deps.log('error', 'tg-auth: umumiy replay tekshiruvi ishlamadi — kirish rad etildi', {
+          error: errMessage(e),
+          telegram_user_id: tgUserId,
+        })
+      }
+      if (fresh !== true && fresh !== false) {
+        // Sessiya berilmadi — izolyat xotirasidagi belgini qaytaramiz (qayta urinish replay bo'lib qolmasin)
+        deps.replayGuard?.release(hash, guardNowMs)
+        return respond(503, { error: 'replay_check_unavailable' })
       }
       if (fresh === false) {
         deps.log('warn', 'tg-auth: initData qayta ishlatildi (boshqa izolyat)', { telegram_user_id: tgUserId })

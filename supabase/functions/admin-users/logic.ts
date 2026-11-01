@@ -5,6 +5,7 @@ import { isSyntheticEmail, loginEmailFromPhone } from '../_shared/loginEmail.ts'
 import { errMessage, isRecord, isUuid, respond, type HandlerResult, type LogFn } from '../_shared/handler.ts'
 import type {
   AuthAdminDeps,
+  AuthUserInfo,
   LoginKind,
   LogAuthEventFn,
   UpdateAuthUserInput,
@@ -55,8 +56,21 @@ export interface AdminUsersDeps extends AuthAdminDeps {
    * o'chirilmagan profilida bormi (telefon login emaili global — to'qnashuv).
    */
   phoneInOtherCompany: (companyId: string, phone: string) => Promise<boolean>
+  /** Auth user (`auth.admin.getUserById`) — ikki bosqichli yangilashdan oldin app_metadata o'qiladi. */
+  getAuthUserById: (authUserId: string) => Promise<AuthUserInfo | null>
+  /** Auth user emaili (`auth.admin.getUserById`). Yo'q bo'lsa null. */
+  getAuthUserEmail: (authUserId: string) => Promise<string | null>
+  /** Shu email uchun yangi sessiya (magiclink → verifyOtp, xat yuborilmaydi). */
+  createSession: (email: string) => Promise<NewSession>
   logAuthEvent: LogAuthEventFn
   log: LogFn
+}
+
+/** `change_password` javobidagi yangi sessiya (klient `auth.setSession` qiladi). */
+export interface NewSession {
+  access_token: string
+  refresh_token: string
+  expires_at: number
 }
 
 /**
@@ -130,18 +144,45 @@ async function handleChangePassword(
       deps.log('warn', 'admin-users: change_password — veb login emas, rad etildi', { profile_id: me.id })
       return err(403, 'forbidden')
     }
-    const res = await deps.updateAuthUser(authUserId, {
-      password: password as string,
-      appMetadata: { must_change_password: false },
-      // Eski akkauntlar (belgi user_metadata da edi) — u ham tozalanadi
-      userMetadata: { must_change_password: false },
-    })
-    if (!res.ok) {
-      if (res.reason === 'weak_password') return weak(deps, me.id)
-      throw new AdminUsersError(`updateAuthUser: ${res.reason}`)
+    // 4-tur: 4-turgacha set_login Telegram auth user'ini kind='tg' holida qoldirgan bo'lishi mumkin
+    // (profil login_kind='web'). DB triggeri yangi app_metadata.kind = 'tg' bo'lsa parol o'zgarishini
+    // bloklaydi. GoTrue admin update bitta tranzaksiyada, lekin AVVAL `encrypted_password` ni, KEYIN
+    // app_metadata ni alohida UPDATE bilan yozadi — shuning uchun metadata oldin alohida tuzatiladi.
+    const webMeta = { kind: 'web', company_id: me.company_id, tg_user_id: null }
+    // Ikkinchi bosqich (parol) muvaffaqiyatsiz bo'lsa — metadata avvalgi holatiga qaytariladi
+    const prevMeta = await readAppMetadata(deps, authUserId)
+    const pre = await deps.updateAuthUser(authUserId, { appMetadata: webMeta })
+    if (!pre.ok) throw new AdminUsersError(`updateAuthUser (metadata): ${pre.reason}`)
+    let passwordSet = false
+    try {
+      const res = await deps.updateAuthUser(authUserId, {
+        password: password as string,
+        appMetadata: { ...webMeta, must_change_password: false },
+        // Eski akkauntlar (belgi user_metadata da edi) — u ham tozalanadi
+        userMetadata: { must_change_password: false },
+      })
+      if (!res.ok) {
+        if (res.reason === 'weak_password') return weak(deps, me.id)
+        throw new AdminUsersError(`updateAuthUser: ${res.reason}`)
+      }
+      passwordSet = true
+    } finally {
+      if (!passwordSet) await restoreAppMetadata(deps, authUserId, prevMeta, me.id)
     }
     deps.log('info', 'admin-users: change_password', { profile_id: me.id })
-    return respond(200, { ok: true })
+    // 4-tur: GoTrue admin parol yangilashi foydalanuvchining BARCHA sessiyalarini o'chiradi
+    // (`UpdatePassword(tx, nil)` → Logout) — klient refreshSession() qila olmaydi. Yangi sessiya
+    // qaytariladi; klient `setSession` qiladi. Sessiya berib bo'lmasa — `session: null` (parol
+    // allaqachon o'rnatilgan; klient qayta kirishni so'raydi).
+    let session: NewSession | null = null
+    try {
+      const email = await deps.getAuthUserEmail(authUserId)
+      if (email === null) throw new AdminUsersError('auth user email topilmadi')
+      session = await deps.createSession(email)
+    } catch (e) {
+      deps.log('error', 'admin-users: change_password — yangi sessiya berilmadi', { error: errMessage(e), profile_id: me.id })
+    }
+    return respond(200, { ok: true, session })
   } catch (e) {
     deps.log('error', 'admin-users: ichki xato (change_password)', { error: errMessage(e) })
     return err(500, 'internal')
@@ -223,25 +264,43 @@ async function handleSetLogin(
       return err(409, 'conflict')
     }
 
-    // Audit 3 (E3): belgi app_metadata da (foydalanuvchi o'zgartira olmaydi). GoTrue app_metadata ni
-    // birlashtiradi — kind / company_id saqlanadi.
-    const appFlag = { must_change_password: true }
+    // Audit 3 (E3): belgi app_metadata da (foydalanuvchi o'zgartira olmaydi).
+    // 4-tur: GoTrue app_metadata ni birlashtiradi (merge; null qiymatli kalit o'chiriladi). Mavjud auth
+    // user Telegram akkaunti bo'lsa (kind='tg', tg_user_id) — u veb loginga aylantiriladi: kind='web',
+    // tg_user_id olib tashlanadi. Aks holda keyin freeEmail bu yetimni hech qachon bo'shatmas edi.
+    // MUHIM: DB triggeri (auth.users) yangi app_metadata.kind = 'tg' bo'lsa parol o'zgarishini
+    // bloklaydi — parol yozilishidan OLDIN kind='web' bo'lishi shart (pastga qarang).
+    const appMeta = { kind: 'web', company_id: target.company_id, tg_user_id: null, must_change_password: true }
 
     // 4. Auth user yaratish yoki yangilash
     let created: boolean
     if (target.auth_user_id !== null) {
       const authUserId = target.auth_user_id
-      const update = () => deps.updateAuthUser(authUserId, { email: loginEmail, password, appMetadata: appFlag })
-      let res = await update()
-      if (!res.ok && res.reason === 'email_exists') {
-        const freed = await freeEmail(deps, loginEmail, authUserId, target.company_id, isSuper)
-        if (freed !== 'freed') return err(409, freed)
-        res = await update()
-      }
-      if (!res.ok) {
-        if (res.reason === 'weak_password') return weak(deps, target.id)
-        if (res.reason === 'email_exists') return err(409, 'conflict')
-        throw new AdminUsersError('profildagi auth user topilmadi')
+      // GoTrue admin update avval `encrypted_password` ni, keyin app_metadata ni alohida UPDATE bilan
+      // yozadi (bitta tranzaksiya) — trigger parol UPDATE'ida hali eski kind='tg' ni ko'rardi.
+      // Shuning uchun kind='web' oldin alohida yoziladi, keyin yana parol bilan birga.
+      // Ikkinchi bosqich (email / parol) muvaffaqiyatsiz bo'lsa — Telegram akkaunti kind='web' bo'lib
+      // qolmasin: avvalgi app_metadata qaytariladi
+      const prevMeta = await readAppMetadata(deps, authUserId)
+      const pre = await deps.updateAuthUser(authUserId, { appMetadata: appMeta })
+      if (!pre.ok) throw new AdminUsersError(`profildagi auth user yangilanmadi (metadata): ${pre.reason}`)
+      let loginSet = false
+      try {
+        const update = () => deps.updateAuthUser(authUserId, { email: loginEmail, password, appMetadata: appMeta })
+        let res = await update()
+        if (!res.ok && res.reason === 'email_exists') {
+          const freed = await freeEmail(deps, loginEmail, authUserId, target.company_id, isSuper)
+          if (freed !== 'freed') return err(409, freed)
+          res = await update()
+        }
+        if (!res.ok) {
+          if (res.reason === 'weak_password') return weak(deps, target.id)
+          if (res.reason === 'email_exists') return err(409, 'conflict')
+          throw new AdminUsersError('profildagi auth user topilmadi')
+        }
+        loginSet = true
+      } finally {
+        if (!loginSet) await restoreAppMetadata(deps, authUserId, prevMeta, target.id)
       }
       await deps.setLoginKind(target.id, 'web')
       created = false
@@ -250,7 +309,7 @@ async function handleSetLogin(
         deps.createAuthUser({
           email: loginEmail,
           password,
-          appMetadata: { kind: 'web', company_id: target.company_id, ...appFlag },
+          appMetadata: { kind: 'web', company_id: target.company_id, must_change_password: true },
         })
       let res = await create()
       if (!res.ok && res.reason === 'email_exists') {
@@ -294,6 +353,40 @@ async function handleSetLogin(
   } catch (e) {
     deps.log('error', 'admin-users: ichki xato', { error: errMessage(e) })
     return err(500, 'internal')
+  }
+}
+
+/** Ikki bosqichli yangilashda tegiladigan app_metadata kalitlari. */
+const RESTORED_META_KEYS = ['kind', 'tg_user_id', 'company_id', 'must_change_password'] as const
+
+/** Auth user'ning hozirgi app_metadata si (yangilashdan oldin). User yo'q — ichki xato. */
+async function readAppMetadata(deps: AdminUsersDeps, authUserId: string): Promise<Record<string, unknown>> {
+  const user = await deps.getAuthUserById(authUserId)
+  if (user === null) throw new AdminUsersError('auth user topilmadi (app_metadata)')
+  return user.app_metadata
+}
+
+/**
+ * Metadata qaytarish (best-effort): kalitlar avvalgi qiymatiga, avval bo'lmagani — null (GoTrue merge
+ * null kalitni o'chiradi). Xato bo'lsa faqat `error` log — asl xato / javob qaytariladi.
+ */
+async function restoreAppMetadata(
+  deps: AdminUsersDeps,
+  authUserId: string,
+  prev: Record<string, unknown>,
+  profileId: string,
+): Promise<void> {
+  const appMetadata: Record<string, unknown> = {}
+  for (const key of RESTORED_META_KEYS) appMetadata[key] = prev[key] ?? null
+  try {
+    const res = await deps.updateAuthUser(authUserId, { appMetadata })
+    if (!res.ok) throw new AdminUsersError(`updateAuthUser: ${res.reason}`)
+  } catch (e) {
+    deps.log('error', 'admin-users: app_metadata avvalgi holatiga qaytarilmadi', {
+      error: errMessage(e),
+      profile_id: profileId,
+      auth_user_id: authUserId,
+    })
   }
 }
 

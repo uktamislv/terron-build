@@ -134,7 +134,63 @@ describe('parseRows — chegaraviy holatlar', () => {
       0,
       mapping,
     )
-    expect(rows.map((r) => r.kind)).toEqual(['total', 'total', 'total', 'total', 'item'])
+    // "Всего по смете | m | 1" — miqdor va birlik bor → oddiy qator; "Итоговая" — butun so'z emas → bo'lim
+    expect(rows.map((r) => r.kind)).toEqual(['total', 'item', 'total', 'section', 'item'])
+  })
+
+  it('jami — faqat butun so\'z va miqdor/birliksiz qator', () => {
+    const rows = parseRows(
+      [
+        [],
+        ['Итоговая уборка помещений', 'м2', 120, 5000],
+        ['Итого по разделу 1', null, null, null, 25269810],
+        ['Всего:', null, null, null, 100],
+        ['Jami', null, null, null, 5000],
+        ['Jamilangan ish', 'm', 2, 10],
+        ['Итого', 'м3', 5],
+      ],
+      0,
+      mapping,
+    )
+    expect(rows.map((r) => r.kind)).toEqual(['item', 'total', 'total', 'total', 'item', 'item'])
+    expect(rows[0]).toMatchObject({ name: 'Итоговая уборка помещений', qty: '120', price: '5000' })
+  })
+
+  it('ustun raqamlari qatori oxirida birlik belgisi bilan ("ЧЕЛ-Ч") — bo\'sh (header.ts bilan bir xil)', () => {
+    const rows = parseRows([[], ['1', '2', '3', '4', '5', '6', 'ЧЕЛ-Ч', 'ЧЕЛ-Ч'], [1, 2, 3, 4, 5]], 0, mapping)
+    expect(rows.map((r) => r.kind)).toEqual(['empty', 'empty'])
+  })
+
+  it('matn katakdagi nuqta-minglikka o‘xshash miqdor/narx ("1.500", "150.000") — hal qilinishi kerak', () => {
+    const rows = parseRows(
+      [[], ['A', 'm', '1.500', 10], ['C', 'm', 2, '150.000'], ['D', 'm', '1.500', '150.000']],
+      0,
+      mapping,
+    )
+    expect(rows[0]).toMatchObject({ kind: 'invalid', qty: '1.5', errors: ['qty_ambiguous'] })
+    expect(rows[1]).toMatchObject({ kind: 'invalid', price: '150', errors: ['price_ambiguous'] })
+    expect(rows[2]?.errors).toEqual(['qty_ambiguous', 'price_ambiguous'])
+  })
+
+  it('vergul — kasr ajratuvchi (RU/UZ smeta): "2,500" = 2,5, "1,250" = 1,25 — noaniq emas', () => {
+    const rows = parseRows([[], ['B', 'm', '2,500', '1,250'], ['E', 'm', '12,500', '150,000']], 0, mapping)
+    expect(rows[0]).toMatchObject({ kind: 'item', qty: '2.5', price: '1.25', errors: [] })
+    expect(rows[1]).toMatchObject({ kind: 'item', qty: '12.5', price: '150', errors: [] })
+  })
+
+  it('aniq qiymatlar noaniq emas: "1,5", "1 500", "0,500", Excel son kataklari', () => {
+    const rows = parseRows(
+      [[], ['A', 'm', '1,5', '1 500'], ['B', 'm', '0,500', '12500'], ['C', 'm', 1.5, 150000], ['D', 'm', '1500', '1,25']],
+      0,
+      mapping,
+    )
+    expect(rows.map((r) => r.kind)).toEqual(['item', 'item', 'item', 'item'])
+    expect(rows.map((r) => [r.qty, r.price])).toEqual([
+      ['1.5', '1500'],
+      ['0.5', '12500'],
+      ['1.5', '150000'],
+      ['1500', '1.25'],
+    ])
   })
 
   it('tur so\'zlari', () => {

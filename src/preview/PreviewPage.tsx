@@ -29,6 +29,7 @@ function fakeAuth(role: Role): AuthState {
     profileError: null,
     notice: null,
     clearNotice: () => undefined,
+    showNotice: () => undefined,
     signOut: async () => undefined,
     reloadProfile: () => undefined,
     refreshSession: async () => undefined,

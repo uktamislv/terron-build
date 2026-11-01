@@ -24,13 +24,32 @@ function startParam(): string | null {
   return app?.initDataUnsafe?.start_param ?? null
 }
 
+const DISMISSED_PREFIX = 'terron.tg.alertDismissed.'
+
+/** Shu ogohlantirish kartochkasi shu sessiyada yopilganmi (start_param bosh ekran qayta ochilganda ham turadi). */
+function isAlertDismissed(id: string): boolean {
+  try {
+    return window.sessionStorage.getItem(DISMISSED_PREFIX + id) === '1'
+  } catch {
+    return false
+  }
+}
+
+function rememberDismissed(id: string): void {
+  try {
+    window.sessionStorage.setItem(DISMISSED_PREFIX + id, '1')
+  } catch {
+    // Saqlash taqiqlangan — faqat shu ko'rinishda yopiladi
+  }
+}
+
 export function AlertDeepLink({ role }: { role: Role }) {
   const [params, setParams] = useSearchParams()
   // Yopilgan ogohlantirish id'si — boshqa ogohlantirish ochilsa yana ko'rinadi
   const [dismissedId, setDismissedId] = useState<string | null>(null)
   const mode = alertLinkMode(role)
   const linked = mode ? alertIdFrom(params, startParam()) : null
-  const id = linked !== dismissedId ? linked : null
+  const id = linked !== null && linked !== dismissedId && !isAlertDismissed(linked) ? linked : null
   const alert = useLoad(() => getAlertById(id ?? ''), id ?? '', id !== null)
   const ref = useRef<HTMLElement>(null)
   // Ro'yxatdan bosilganda — kartochka ko'rinadigan joyga (ekran tepasi)
@@ -42,6 +61,7 @@ export function AlertDeepLink({ role }: { role: Role }) {
   if (mode === 'site' && (alert.loading || alert.error || !alert.data)) return null
 
   const close = () => {
+    rememberDismissed(id)
     setDismissedId(id)
     if (params.has('alert')) {
       const next = new URLSearchParams(params)

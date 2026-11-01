@@ -6,6 +6,7 @@ import type { AuthSession } from '@/data/types'
 import { t } from '@/i18n'
 import { makeProfile } from '@/test/fixtures'
 import { TgAuthGate } from './TgAuthGate'
+import * as sdkLoader from './sdkLoader'
 import * as telegram from './telegram'
 
 const auth = vi.hoisted(() => ({
@@ -43,7 +44,13 @@ vi.mock('./telegram', () => ({
   haptic: { tap: vi.fn(), success: vi.fn(), error: vi.fn(), select: vi.fn() },
 }))
 
+vi.mock('./sdkLoader', () => ({
+  loadTelegramSdk: vi.fn(async () => false),
+  shouldLoadTelegramSdk: vi.fn(() => false),
+}))
+
 const repo = vi.mocked(authRepo)
+const sdk = vi.mocked(sdkLoader)
 const tg = vi.mocked(telegram)
 
 /** tg-auth "ok" — server sessiya beradi, supabase onAuthChange orqali xabar qiladi. */
@@ -70,6 +77,8 @@ beforeEach(() => {
   auth.cb = null
   auth.session = null
   tg.isInsideTelegram.mockReturnValue(true)
+  sdk.loadTelegramSdk.mockResolvedValue(false)
+  sdk.shouldLoadTelegramSdk.mockReturnValue(false)
   tg.requestContact.mockResolvedValue(true)
   repo.getMyProfile.mockResolvedValue(makeProfile('prorab'))
 })
@@ -126,12 +135,39 @@ describe('TgAuthGate — eskirgan / takroriy initData, faqat veb rol', () => {
 })
 
 describe('TgAuthGate', () => {
-  it('Telegram tashqarisida — "Ilovani Telegram orqali oching" va bot havolasi', () => {
+  it('Telegram tashqarisida — "Ilovani Telegram orqali oching" va bot havolasi', async () => {
     tg.isInsideTelegram.mockReturnValue(false)
     renderGate()
-    expect(screen.getByText(t.tg.gate.outsideTitle)).toBeInTheDocument()
+    expect(await screen.findByText(t.tg.gate.outsideTitle)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: t.tg.gate.openBot })).toHaveAttribute('href', 'https://t.me/terron_test_bot')
     expect(repo.telegramSignIn).not.toHaveBeenCalled()
+  })
+
+  it('/tg yoki Telegram belgilari bor, SDK yuklanmadi — "Qayta urinish" yuklovchini qayta ishga tushiradi', async () => {
+    tg.isInsideTelegram.mockReturnValue(false)
+    sdk.shouldLoadTelegramSdk.mockReturnValue(true)
+    repo.telegramSignIn.mockImplementation(okSignIn)
+    renderGate()
+    expect(await screen.findByText(t.tg.gate.error)).toBeInTheDocument()
+    expect(screen.queryByText(t.tg.gate.outsideTitle)).not.toBeInTheDocument()
+    expect(sdk.loadTelegramSdk).toHaveBeenCalledTimes(1)
+    expect(repo.telegramSignIn).not.toHaveBeenCalled()
+    // Ikkinchi urinishda SDK yuklandi va initData bor
+    sdk.loadTelegramSdk.mockResolvedValue(true)
+    tg.isInsideTelegram.mockReturnValue(true)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: t.common.retry }))
+    })
+    expect(await screen.findByText('ILOVA')).toBeInTheDocument()
+    expect(sdk.loadTelegramSdk).toHaveBeenCalledTimes(2)
+  })
+
+  it('SDK yuklandi, lekin initData yo‘q (oddiy brauzerda /tg) — "Telegram orqali oching"', async () => {
+    tg.isInsideTelegram.mockReturnValue(false)
+    sdk.shouldLoadTelegramSdk.mockReturnValue(true)
+    sdk.loadTelegramSdk.mockResolvedValue(true)
+    renderGate()
+    expect(await screen.findByText(t.tg.gate.outsideTitle)).toBeInTheDocument()
   })
 
   it('ok — initData serverga yuboriladi, profil yuklanib ilova ochiladi', async () => {

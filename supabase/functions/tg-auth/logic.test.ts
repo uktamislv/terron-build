@@ -555,14 +555,53 @@ describe('tg-auth: audit 3 — session_mismatch (E1) va izolyatlararo replay (E9
     expect(seen[0]?.[0]).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it('sharedReplayCheck null (jadval yo‘q) yoki xato — kirish davom etadi', async () => {
-    for (const impl of [async () => null, async () => true, async () => { throw new Error('db') }]) {
-      const f = fake()
-      f.deps.sharedReplayCheck = impl
-      const r = await handleTgAuth({ initData: await initDataFor() }, f.deps)
-      expect(r.status).toBe(200)
-      expect(f.calls.session).toHaveLength(1)
+  it('sharedReplayCheck true → kirish davom etadi', async () => {
+    const f = fake()
+    f.deps.sharedReplayCheck = async () => true
+    const r = await handleTgAuth({ initData: await initDataFor() }, f.deps)
+    expect(r.status).toBe(200)
+    expect(f.calls.session).toHaveLength(1)
+  })
+
+  it('4-tur: sharedReplayCheck xatosi (RPC / PGRST202 / 42P01) → 503 replay_check_unavailable, sessiya yo‘q, error log', async () => {
+    const f = fake()
+    f.deps.sharedReplayCheck = async () => {
+      throw new Error('svc_use_init_data (PGRST202): not found')
     }
+    const r = await handleTgAuth({ initData: await initDataFor() }, f.deps)
+    expect(r).toEqual({ status: 503, body: { error: 'replay_check_unavailable' } })
+    expect(f.calls.session).toHaveLength(0)
+    expect(f.calls.logs.some((l) => l.level === 'error')).toBe(true)
+  })
+
+  it('4-tur: noto‘g‘ri javob (null) ham fail-closed → 503', async () => {
+    const f = fake()
+    f.deps.sharedReplayCheck = (async () => null) as unknown as typeof f.deps.sharedReplayCheck
+    const r = await handleTgAuth({ initData: await initDataFor() }, f.deps)
+    expect(r).toEqual({ status: 503, body: { error: 'replay_check_unavailable' } })
+    expect(f.calls.session).toHaveLength(0)
+  })
+
+  it('4-tur: 503 dan keyin shu initData bilan qayta urinish (grace’dan keyin ham) replay emas', async () => {
+    const guard = new InitDataReplayGuard()
+    const initData = await initDataFor()
+    let now = NOW_SEC * 1000
+    let down = true
+    const deps = () => {
+      const f = fake({ replayGuard: guard, nowMs: () => now })
+      f.deps.sharedReplayCheck = async () => {
+        if (down) throw new Error('db down')
+        return true
+      }
+      return f
+    }
+    expect((await handleTgAuth({ initData }, deps().deps)).status).toBe(503)
+    expect(guard.size).toBe(0)
+    now += REPLAY_GRACE_MS + 1
+    down = false
+    const ok = deps()
+    expect((await handleTgAuth({ initData }, ok.deps)).status).toBe(200)
+    expect(ok.calls.session).toHaveLength(1)
   })
 
   it('amaldagi sessiya tasdiqlansa sharedReplayCheck chaqirilmaydi', async () => {

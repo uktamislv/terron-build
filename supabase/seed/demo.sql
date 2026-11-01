@@ -11,6 +11,8 @@
 --     cron funksiyalari (evaluate_due_purchases, evaluate_cash_advances, …)
 --     CHAQIRILMAYDI — faqat demo yozuvlari bo'yicha qoida funksiyalari.
 --   * Profillar auth akkauntsiz (auth_user_id null, login_kind 'none').
+--   * Telefonlar +998000000001..10 — operatorlarga ajratilmagan diapazon (haqiqiy
+--     abonent raqami emas; firmalararo telefon tekshiruviga ham to'qnashmaydi).
 --
 -- Qanday ishlaydi:
 --   * Triggerlar YOQIQ — ogohlantirishlar (alerts) va Telegram navbati
@@ -133,16 +135,16 @@ begin
          (u_pro2, 'prorab2@demo-seed.invalid'), (u_tek, 'tekshiruvchi@demo-seed.invalid');
 
   insert into public.profiles (id, company_id, role, full_name, phone, auth_user_id) values
-    (p_admin, c, 'admin',        'Rustam Qodirov',      '+998901110001', u_admin),
-    (p_dir,   c, 'direktor',     'Abdulla Karimov',     '+998901110002', null),
-    (p_bux,   c, 'buxgalter',    'Dilnoza Rahimova',    '+998901110003', null),
-    (p_tam,   c, 'taminotchi',   'Jasur Toshmatov',     '+998901110004', null),
-    (p_pro1,  c, 'prorab',       'Sherzod Aliyev',      '+998901110005', u_pro1),
-    (p_pro2,  c, 'prorab',       'Bekzod Yusupov',      '+998901110006', u_pro2),
-    (p_omb1,  c, 'omborchi',     'Farhod Ergashev',     '+998901110007', null),
-    (p_omb2,  c, 'omborchi',     'Otabek Nazarov',      '+998901110008', null),
-    (p_hay,   c, 'haydovchi',    'Ulug''bek Saidov',    '+998901110009', null),
-    (p_tek,   c, 'tekshiruvchi', 'Nodira Xolmatova',    '+998901110010', u_tek);
+    (p_admin, c, 'admin',        'Rustam Qodirov',      '+998000000001', u_admin),
+    (p_dir,   c, 'direktor',     'Abdulla Karimov',     '+998000000002', null),
+    (p_bux,   c, 'buxgalter',    'Dilnoza Rahimova',    '+998000000003', null),
+    (p_tam,   c, 'taminotchi',   'Jasur Toshmatov',     '+998000000004', null),
+    (p_pro1,  c, 'prorab',       'Sherzod Aliyev',      '+998000000005', u_pro1),
+    (p_pro2,  c, 'prorab',       'Bekzod Yusupov',      '+998000000006', u_pro2),
+    (p_omb1,  c, 'omborchi',     'Farhod Ergashev',     '+998000000007', null),
+    (p_omb2,  c, 'omborchi',     'Otabek Nazarov',      '+998000000008', null),
+    (p_hay,   c, 'haydovchi',    'Ulug''bek Saidov',    '+998000000009', null),
+    (p_tek,   c, 'tekshiruvchi', 'Nodira Xolmatova',    '+998000000010', u_tek);
 
   insert into public.objects (id, company_id, name, address, lat, lng, radius_m, created_by) values
     (o1, c, 'Yunusobod 12-mavze turar-joy', 'Toshkent sh., Yunusobod tumani, 12-mavze', v_lat[1], v_lng[1], 300, p_admin),

@@ -34,6 +34,8 @@ export type RepoErrorCode =
   | 'rate_limited'
   // Klient: qoralama id'si bilan avval BOSHQA ma'lumot saqlangan (23505 → mavjud qator yuborilganidan farq qiladi)
   | 'draft_conflict'
+  // 23503 — bog'langan yozuv (masalan xaridor, sotuvchi, obyekt) topilmadi yoki boshqa firmaniki
+  | 'reference_invalid'
   | ServerHintCode
   | 'unknown'
 
@@ -294,6 +296,8 @@ export function toRepoError(
       return new RepoError('duplicate', e.message)
     case '42501':
       return new RepoError('forbidden', e.message)
+    case '23503':
+      return new RepoError('reference_invalid', e.message)
     case '23514':
     case 'P0001':
     case '22P02':

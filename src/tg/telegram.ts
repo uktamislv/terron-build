@@ -1,4 +1,4 @@
-// Telegram WebApp SDK ustidan yupqa qatlam. SDK index.html da yuklanadi.
+// Telegram WebApp SDK ustidan yupqa qatlam. SDK faqat Mini App'da dinamik yuklanadi (sdkLoader.ts, TgAuthGate).
 // DIQQAT: initDataUnsafe faqat ko'rsatish uchun. Autentifikatsiya faqat tg-auth Edge Function'da
 // initData (xom satr) HMAC orqali tekshirilgandan keyin.
 import { colors } from '@/components/ui/tokens'
@@ -132,7 +132,7 @@ export function requestContact(): Promise<boolean> {
 
 /**
  * Telegram ishga tushirish parametrlarini (`#tgWebAppData=...`) URL'dan olib tashlaydi — initData
- * tarix/skrinshot/havola orqali tarqalmasin. SDK ularni yuklanishda (index.html, ilovadan oldin)
+ * tarix/skrinshot/havola orqali tarqalmasin. SDK ularni yuklanishda (sdkLoader.ts, kirishdan oldin)
  * o'qib bo'lgan va sessionStorage'da saqlaydi, shuning uchun getInitData() ishlashda davom etadi.
  */
 export function stripLaunchParamsFromUrl(): void {

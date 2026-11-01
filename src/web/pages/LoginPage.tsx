@@ -56,6 +56,7 @@ export function LoginPage() {
 
           {!configured && <Notice tone="warn">{t.auth.notConfigured}</Notice>}
           {notice === 'noAccess' && <Notice>{t.auth.noAccess}</Notice>}
+          {notice === 'passwordChangedRelogin' && <Notice tone="info">{t.auth.passwordChangedRelogin}</Notice>}
           {error && <Notice>{error}</Notice>}
 
           <TextField

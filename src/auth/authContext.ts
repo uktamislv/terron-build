@@ -1,8 +1,11 @@
 import { createContext, useContext } from 'react'
 import type { AuthSession, Profile } from '@/data/types'
 
-/** Kirish sahifasida ko'rsatiladigan xabar (masalan profil topilmagani uchun chiqarildi). */
-export type AuthNotice = 'noAccess' | null
+/**
+ * Kirish sahifasida ko'rsatiladigan xabar: `noAccess` — profil topilmagani uchun chiqarildi;
+ * `passwordChangedRelogin` — parol o'zgartirildi, lekin yangi sessiya berilmadi (qayta kirish kerak).
+ */
+export type AuthNotice = 'noAccess' | 'passwordChangedRelogin' | null
 
 export interface AuthState {
   /** Supabase .env da sozlanganmi */
@@ -16,6 +19,8 @@ export interface AuthState {
   profileError: 'network' | null
   notice: AuthNotice
   clearNotice(): void
+  /** Kirish sahifasi uchun xabar qo'yadi (sessiya yopilganda ham saqlanadi — provider o'chmaydi) */
+  showNotice(notice: Exclude<AuthNotice, null>): void
   signOut(): Promise<void>
   reloadProfile(): void
   /** Sessiyani qayta o'qiydi (masalan Mini App'da tg-auth sessiya o'rnatgandan keyin) */

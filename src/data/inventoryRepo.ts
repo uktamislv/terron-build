@@ -136,13 +136,15 @@ export interface CountItemInput {
 
 /**
  * Sanalgan miqdorni qoralamaga yozadi (har kiritishda darhol). Yangi qator INSERT, mavjudi UPDATE.
- * Qayta urinishda shu `id` bilan 23505 kelsa — UPDATE qilinadi (javob yo'qolgan holat).
+ * Qayta urinishda shu `id` bilan 23505 kelsa — UPDATE qilinadi (javob yo'qolgan holat). Shu sanashda bu
+ * material uchun boshqa id bilan qator bo'lsa (`inventory_count_items_count_material_key`: masalan vaqt
+ * tugagach saqlangan, forma qayta ochilib yangi id bilan yuborildi) — o'sha qator yangilanadi.
  */
 export async function saveCountItem(input: CountItemInput): Promise<InventoryCountItem> {
   const sb = getSupabase()
   const patch = { unit_id: input.unitId, qty_input: input.qtyInput }
-  const update = async (): Promise<InventoryCountItem> => {
-    const { data, error } = await sb.from('inventory_count_items').update(patch).eq('id', input.id).select(ITEM_SELECT).single()
+  const update = async (id: string = input.id): Promise<InventoryCountItem> => {
+    const { data, error } = await sb.from('inventory_count_items').update(patch).eq('id', id).select(ITEM_SELECT).single()
     if (error) throw toRepoError(error)
     return normalizeItem(data as unknown as RawItem)
   }
@@ -160,9 +162,26 @@ export async function saveCountItem(input: CountItemInput): Promise<InventoryCou
     .single()
   if (error) {
     if (isPkeyConflict(error, 'inventory_count_items_pkey')) return update()
+    if (isPkeyConflict(error, 'inventory_count_items_count_material_key')) {
+      const existingId = await findCountItemId(input.countId, input.materialId)
+      if (existingId) return update(existingId)
+    }
     throw toRepoError(error)
   }
   return normalizeItem(data as unknown as RawItem)
+}
+
+/** Sanashdagi shu materialning (o'chirilmagan) qatori id'si; yo'q yoki o'qib bo'lmasa — null. */
+async function findCountItemId(countId: string, materialId: string): Promise<string | null> {
+  const { data, error } = await getSupabase()
+    .from('inventory_count_items')
+    .select('id')
+    .eq('inventory_count_id', countId)
+    .eq('material_id', materialId)
+    .is('deleted_at', null)
+    .maybeSingle()
+  if (error || !data) return null
+  return (data as { id: string }).id
 }
 
 export interface SubmitResult {

@@ -50,7 +50,7 @@ vi.mock('@/data/materialsRepo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/data/materialsRepo')>()),
   listMaterials: vi.fn(),
 }))
-vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []), MOVEMENTS_PAGE_SIZE: 50 }))
+vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []), listMyMovementsSince: vi.fn(async () => []), MOVEMENTS_PAGE_SIZE: 50 }))
 vi.mock('@/data/openPurchasesRepo', () => ({ listOpenPurchases: vi.fn(async () => []), listMyOpenPurchases: vi.fn(async () => []) }))
 vi.mock('@/data/stockRepo', () => ({ getStock: vi.fn(async () => '420'), listStock: vi.fn(async () => []) }))
 vi.mock('@/data/usageRepo', () => ({ getMyMaterialUsage: vi.fn(async () => []) }))

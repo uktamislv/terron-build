@@ -25,19 +25,17 @@ const deps: TgAuthDeps = {
   // Izolyat bo'yicha xotirada (cheklov: boshqa izolyat / qayta ishga tushish — ko'rmaydi).
   replayGuard: new InitDataReplayGuard(),
   // Audit 3 (E9): izolyatlararo himoya — `svc_use_init_data` (private.used_init_data,
-  // 20261113000001_audit3_review_fixes.sql). Migratsiya hali qo'llanmagan bo'lsa (PGRST202) — null:
-  // faqat izolyat xotirasidagi himoya ishlaydi.
+  // 20261113000001_audit3_review_fixes.sql). 4-tur: migratsiya qo'llangan — har qanday xato
+  // (PGRST202 / 42P01 ham) tashlanadi; logic.ts kirishni 503 `replay_check_unavailable` bilan rad etadi.
   sharedReplayCheck: async (hash, expiresAtMs, graceMs) => {
     const { data, error } = await getAdminClient().rpc('svc_use_init_data', {
       p_hash: hash,
       p_expires_at: new Date(expiresAtMs).toISOString(),
       p_grace_ms: graceMs,
     })
-    if (error) {
-      if (error.code === 'PGRST202' || error.code === '42P01') return null
-      throw new Error(`svc_use_init_data: ${error.message}`)
-    }
-    return data === true
+    if (error) throw new Error(`svc_use_init_data (${error.code ?? '?'}): ${error.message}`)
+    if (typeof data !== 'boolean') throw new Error('svc_use_init_data: kutilmagan javob')
+    return data
   },
   touchChat: async (chatId) => {
     const { error } = await getAdminClient().rpc('svc_touch_chat', { p_chat_id: chatId })

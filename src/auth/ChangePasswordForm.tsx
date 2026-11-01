@@ -13,7 +13,7 @@ function validateNewPassword(password: string, repeat: string): { password?: str
 
 /** Yangi parol ×2 → changePassword (must_change_password belgisi ham olib tashlanadi). */
 export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
-  const { refreshSession } = useAuth()
+  const { refreshSession, showNotice } = useAuth()
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [errors, setErrors] = useState<{ password?: string; repeat?: string }>({})
@@ -28,7 +28,13 @@ export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
     setSaving(true)
     setSaveError(null)
     try {
-      await changePassword(password)
+      const result = await changePassword(password)
+      if (result === 'relogin') {
+        // Sessiya yopildi — kirish sahifasida tushuntirish ko'rsatiladi
+        showNotice('passwordChangedRelogin')
+        await refreshSession()
+        return
+      }
       await refreshSession()
       onDone?.()
     } catch (err) {

@@ -633,6 +633,20 @@ export function matchesQr(parsed: Pick<ReceiptData, 'fiscalSign' | 'terminalId'>
 }
 
 /**
+ * 4-tur: kesh yozuvi aynan shu QR'nikimi. Kesh firma + fiskal belgi bo'yicha topiladi — lekin
+ * javobda `verified: true` qaytgani uchun terminal ham mos bo'lishi SHART (yo'q bo'lsa — mos emas),
+ * chek raqami esa ikkalasida ham bo'lsa tekshiriladi. Mos kelmasa — kesh "topilmadi" (jonli so'rov).
+ */
+export function cacheMatchesQr(hit: Pick<ReceiptData, 'fiscalSign' | 'terminalId' | 'receiptNo'>, qr: ReceiptQrParams): boolean {
+  const norm = (v: string) => v.replace(/\s+/g, '').toUpperCase()
+  const num = (v: string) => norm(v).replace(/^0+(?=\d)/, '')
+  if (hit.terminalId === null || norm(hit.terminalId) !== norm(qr.terminalId)) return false
+  if (hit.fiscalSign !== null && norm(hit.fiscalSign) !== norm(qr.fiscalSign)) return false
+  if (hit.receiptNo !== null && qr.receiptNo !== '' && num(hit.receiptNo) !== num(qr.receiptNo)) return false
+  return true
+}
+
+/**
  * Javob matnidan chek ma'lumotlari. Hech qachon xato tashlamaydi; tushunarsiz → null.
  * Topilmagan maydonlar QR qiymatlari bilan to'ldiriladi (fiskal belgi, terminal, raqam, vaqt).
  */
@@ -798,7 +812,11 @@ export async function handleReceiptLookup(
 
   try {
     const hit = await deps.cacheGet(jwt, caller, qr)
-    if (hit !== null) return respond(200, { receipt: hit, cached: true, verified: true })
+    if (hit !== null) {
+      if (cacheMatchesQr(hit, qr)) return respond(200, { receipt: hit, cached: true, verified: true })
+      // 4-tur: fiskal belgi bir xil, lekin terminal / chek raqami boshqa — keshga ishonilmaydi
+      deps.log('warn', "receipt-lookup: kesh yozuvi QR bilan mos emas — jonli so'rov", { company_id: caller.companyId })
+    }
   } catch (e) {
     // Kesh — ixtiyoriy; xato bo'lsa davom etamiz.
     deps.log('warn', 'receipt-lookup: kesh o\'qilmadi', { error: errMessage(e), company_id: caller.companyId })

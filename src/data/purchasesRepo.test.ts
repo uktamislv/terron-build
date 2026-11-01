@@ -117,6 +117,16 @@ describe('purchasesRepo', () => {
     await expect(createPurchase(input)).rejects.toMatchObject({ code: 'draft_conflict' })
   })
 
+  it('createPurchase: 23505, saqlangan xarid boshqa sotuvchi, chek yoki izoh bilan — draft_conflict (round 4)', async () => {
+    for (const diff of [{ supplier_id: 's-other' }, { receipt_fiscal_sign: 'FS-1' }, { note: 'boshqa' }]) {
+      fake.results.push({ data: null, error: { code: '23505', message: 'violates "purchases_pkey"', hint: null } })
+      fake.results.push({ data: { ...raw, object_id: 'o', material_id: 'm', unit_id: 'u', ...diff }, error: null })
+      fake.results.push({ data: [], error: null })
+      fake.results.push({ data: [], error: null })
+      await expect(createPurchase(input)).rejects.toMatchObject({ code: 'draft_conflict' })
+    }
+  })
+
   it('createPurchase: hint\'li 23505 — xato', async () => {
     fake.results.push({ data: null, error: { code: '23505', message: 'x', hint: 'ops_photo_reused' } })
     await expect(createPurchase(input)).rejects.toMatchObject({ code: 'ops_photo_reused' })

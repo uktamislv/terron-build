@@ -34,9 +34,11 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.9.7
+      # --frozen (Deno 2.9: `--frozen-lockfile` aliasi): deno.lock eskirgan bo'lsa xato — CI lockfile'ni
+      # jim yangilab, tekshirilmagan bog'liqlik versiyasini o'tkazib yubormasin.
       - name: Deno check (Edge Functions)
         working-directory: supabase/functions
-        run: deno check */index.ts
+        run: deno check --frozen */index.ts
 
   # Faqat main'ga push bo'lganda, tekshiruvlar o'tgandan keyin va Cloudflare sozlangan bo'lsa
   deploy:

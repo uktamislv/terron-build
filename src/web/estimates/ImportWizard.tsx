@@ -294,14 +294,16 @@ export function ImportWizard({
   }
 
   const stepKey: StepKey = STEPS[step] ?? 'file'
+  // Resurs smetasida noaniq son ("1.500") — fayl tuzatilmaguncha yoki oddiy importga o'tilmaguncha saqlanmaydi
+  const resourceAmbiguous = resource !== null && resource.summary.ambiguousRows.length > 0
   const canNext: Record<StepKey, boolean> = {
     file: Boolean(objectId && sheets && title.trim()) && !reading && estimateDateValid(estimateDate),
     sheet: headerRow !== null,
     columns: missing.length === 0 && !duplicateColumns(mapping),
     rows: collected.openInvalid === 0 && collected.items.length > 0,
-    catalog: materials !== null && plan.unresolvedGroups === 0 && newProblems === 0,
+    catalog: materials !== null && plan.unresolvedGroups === 0 && newProblems === 0 && !resourceAmbiguous,
     units: plan.unresolvedQuestions === 0,
-    review: plan.rows.length > 0 && plan.rows.length <= MAX_IMPORT_ROWS,
+    review: plan.rows.length > 0 && plan.rows.length <= MAX_IMPORT_ROWS && !resourceAmbiguous,
     save: false,
   }
 

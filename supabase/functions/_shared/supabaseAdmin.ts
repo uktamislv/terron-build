@@ -75,6 +75,21 @@ export async function getAuthUserEmail(authUserId: string): Promise<string | nul
   return data.user?.email ?? null
 }
 
+/** Auth user (id, email, app_metadata) — `auth.admin.getUserById`. Yo'q bo'lsa null. */
+export async function getAuthUserById(authUserId: string): Promise<AuthUserInfo | null> {
+  const { data, error } = await getAdminClient().auth.admin.getUserById(authUserId)
+  if (error) {
+    if (isUserNotFound(error)) return null
+    throw new Error(`getUserById: ${error.message}`)
+  }
+  if (!data.user) return null
+  return {
+    id: data.user.id,
+    email: data.user.email ?? null,
+    app_metadata: (data.user.app_metadata ?? {}) as Record<string, unknown>,
+  }
+}
+
 /**
  * Email bo'yicha auth user (bazadagi `public.svc_auth_user_id_by_email`, faqat service_role).
  * `generateLink` ishlatilmaydi — u mavjud bo'lmagan user'ni yaratib yuboradi.

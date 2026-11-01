@@ -41,6 +41,7 @@ function withAuth(role: Role, children: ReactNode, path = '/') {
     profileError: null,
     notice: null,
     clearNotice: () => undefined,
+    showNotice: () => undefined,
     signOut: async () => undefined,
     reloadProfile: () => undefined,
     refreshSession: async () => undefined,

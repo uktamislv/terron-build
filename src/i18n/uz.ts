@@ -78,6 +78,7 @@ export const uz = {
     draft_conflict:
       'Oldingi urinish boshqa ma’lumot bilan saqlangan ekan (“Yozuvlar”da ko‘ring). Shu yozuvni ham saqlash uchun yana bosing.',
     invalid_value: 'Kiritilgan qiymat noto‘g‘ri.',
+    reference_invalid: 'Tanlangan yozuv (xodim, sotuvchi yoki obyekt) bu firmada topilmadi. Ro‘yxatdan qayta tanlang.',
     not_found: 'Yozuv topilmadi.',
     login_taken: 'Bu login boshqa foydalanuvchida band.',
     weak_password: 'Parol kamida 8 belgidan iborat bo‘lishi kerak.',
@@ -188,7 +189,7 @@ export const uz = {
     company_name_invalid: 'Firma nomini kiriting (ko‘pi bilan 200 belgi).',
     profile_name_invalid: 'Administrator ismini kiriting (ko‘pi bilan 200 belgi).',
     phone_invalid: 'Telefon raqami noto‘g‘ri. Masalan: +998 90 123 45 67',
-    phone_in_other_company: 'Bu telefon raqami boshqa firmada ro‘yxatdan o‘tgan — administrator uchun boshqa raqam kiriting.',
+    phone_in_other_company: 'Bu telefon raqami boshqa firmada ro‘yxatdan o‘tgan — boshqa raqam kiriting yoki tizim egasiga murojaat qiling.',
     chat_reset_forbidden: 'Bot blokini faqat administrator tozalaydi.',
     profile_not_found: 'Foydalanuvchi topilmadi.',
     purchase_buyer_invalid: 'Xaridor sifatida faqat xarid kirita oladigan faol xodimni tanlang.',
@@ -238,6 +239,7 @@ export const uz = {
     invalidLogin: 'Email yoki telefon raqami noto‘g‘ri kiritilgan.',
     invalidCredentials: 'Login yoki parol noto‘g‘ri.',
     noAccess: 'Kirish huquqi yo‘q: hisobingiz yoki firmangiz faol emas. Adminga murojaat qiling.',
+    passwordChangedRelogin: 'Parol o‘zgartirildi — yangi parol bilan qayta kiring.',
     notConfigured: 'Server sozlanmagan — kirish hozircha mumkin emas.',
     forgot: 'Parolni unutgan bo‘lsangiz, firmangiz adminiga murojaat qiling.',
     offlineTitle: 'Aloqa yo‘q',
@@ -325,6 +327,12 @@ export const uz = {
     switcher: 'Firma',
     switcherHint: 'Ro‘yxatlar va yangi yozuvlar shu firma bo‘yicha',
     otherCompany: (name: string) => `Boshqa firma ko‘rilmoqda: ${name}`,
+    /** Kontent tepasidagi faol firma belgisi (super_admin, har qanday ekran kengligida). */
+    activeLabel: 'Faol firma',
+    ownCompany: 'o‘z firmangiz',
+    unknownCompany: 'yuklanmoqda…',
+    switcherOpen: (name: string) => `Firmani almashtirish (hozir: ${name})`,
+    listError: 'Firmalar ro‘yxatini yuklab bo‘lmadi.',
   },
   users: {
     title: 'Foydalanuvchilar',
@@ -843,6 +851,7 @@ export const uz = {
     normOver: (qty: string) => `Ortiqcha: ${qty}`,
     notInEstimate: 'Smetada yo‘q',
     noEstimate: 'Obyektda joriy smeta yo‘q',
+    normsError: 'Smeta holatini yuklab bo‘lmadi — “Smeta” ustunida “—”.',
     currentHint: 'Hozirgi holat bo‘yicha',
     usage: (pct: string) => `${pct}% ishlatilgan`,
     decisionNote: 'Sabab',
@@ -973,7 +982,9 @@ export const uz = {
       buyer: 'Xaridor',
       buyerHint: 'Kimning pulidan (qo‘lidagi pul shu odamdan ayriladi)',
       buyerMe: 'Men',
+      buyerChoose: '— xaridorni tanlang —',
       errors: {
+        buyer: 'Xaridorni tanlang — boshqa firmada “Men” tanlab bo‘lmaydi.',
         object: 'Obyektni tanlang.',
         material: 'Materialni tanlang.',
         unit: 'Birlikni tanlang.',
@@ -1178,6 +1189,8 @@ export const uz = {
         qty_missing: 'miqdor yo‘q',
         qty_invalid: 'miqdor noto‘g‘ri',
         qty_not_positive: 'miqdor 0 dan katta bo‘lishi kerak',
+        qty_ambiguous: 'miqdor noaniq (“1.500” — 1,5 yoki 1 500?) — Tuzatish orqali aniq yozing',
+        price_ambiguous: 'narx noaniq (“150.000” — 150 yoki 150 000?) — Tuzatish orqali aniq yozing',
         price_invalid: 'narx noto‘g‘ri',
         sum_invalid: 'summa noto‘g‘ri',
         unit_missing: 'birlik yo‘q',
@@ -1310,6 +1323,8 @@ export const uz = {
         unitsAutoRow: (unit: string, factor: string, base: string) => `1 ${unit} = ${factor} ${base}`,
         unitsAutoNew: 'yangi birlik',
         invalidRows: (n: number) => `${n} ta qatorni o‘qib bo‘lmadi (nom, birlik yoki miqdor yo‘q) — o‘tkazib yuboriladi.`,
+        ambiguousRows: (rows: string) =>
+          `Noaniq son (“1.500” — 1,5 yoki 1 500?) bor qatorlar: ${rows}. Faylda aniq yozing (1500 yoki 1,5) yoki “Sozlamalarni ochish” orqali qatorlarni qo‘lda tuzating — shundan keyin saqlanadi.`,
         unknownNote: (n: number) =>
           `Turi aniqlanmagan ${n} ta qator: katalogda topilmasa “Ish” sifatida saqlanadi (jami saqlanadi). Kerak bo‘lsa ro‘yxatda materialga o‘zgartiring.`,
         unknownCount: (n: number) => `Turi aniqlanmagan, “Ish” sifatida: ${n}`,
@@ -1904,6 +1919,8 @@ export const uz = {
       alertTitle: 'Ogohlantirish',
       alertNotFound: 'Ogohlantirish topilmadi yoki uni ko‘rishga ruxsat yo‘q.',
       alertClose: 'Yopish',
+      /** Javob kelmay qolgan urinish aslida saqlangan ekan (qayta saqlashdan oldin tekshirildi). */
+      recoveredSave: 'Oldingi urinish aslida saqlangan ekan — qayta yozilmadi. Tuzatish kerak bo‘lsa, “Yozuvlar” bo‘limida oching.',
     },
     gate: {
       checking: 'Tekshirilmoqda…',
@@ -2473,6 +2490,8 @@ export const uz = {
     addTitle: 'Xarajat qo‘shish',
     payer: 'To‘lovchi',
     payerMe: 'Men',
+    payerChoose: '— to‘lovchini tanlang —',
+    payerRequired: 'To‘lovchini tanlang — boshqa firmada “Men” tanlab bo‘lmaydi.',
     payerHint: 'Kimning pulidan (podotchet bo‘lsa — qo‘lidagi pul shu odamdan ayriladi)',
     paymentSource: 'Pul manbai',
     paymentSourceAuto: 'Avtomatik (qoida bo‘yicha)',

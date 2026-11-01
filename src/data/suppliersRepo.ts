@@ -1,4 +1,5 @@
 import { isPkeyConflict, RepoError, toRepoError } from './errors'
+import { fetchAll } from './fetchAll'
 import { softDeleteById, updateById } from './rowUpdate'
 import { scopeCompany } from './companyScope'
 import { getSupabase } from './supabaseClient'
@@ -138,17 +139,23 @@ async function findSupplier(id: string, name: string): Promise<Supplier | null> 
   return (await listSuppliers()).find((s) => supplierKey(s.name) === key) ?? null
 }
 
-/** Sotuvchilar bo'yicha (o'chirilmagan) xaridlar soni — birlashtirish oynasi uchun. RLS — o'z firmasi. */
+/**
+ * Sotuvchilar bo'yicha (o'chirilmagan) xaridlar soni — birlashtirish oynasi uchun. Faol firma bo'yicha
+ * (`scopeCompany`; RLS — o'z firmasi). Server bitta javobda ko'pi bilan 1000 qator beradi — 1000 tadan
+ * bo'lib yuklanadi (≤ 50 000, aks holda `export_too_large` — oyna sonlarsiz ishlaydi).
+ */
 export async function countPurchasesBySupplier(): Promise<Map<string, number>> {
-  const { data, error } = await getSupabase()
-    .from('purchases')
-    .select('supplier_id')
-    .is('deleted_at', null)
-    .not('supplier_id', 'is', null)
-    .limit(50000)
-  if (error) throw toRepoError(error)
+  const rows = await fetchAll<{ id: string; supplier_id: string | null }>(async (req) => {
+    const { data, error } = await scopeCompany(
+      getSupabase().from('purchases').select('id, supplier_id').is('deleted_at', null).not('supplier_id', 'is', null),
+    )
+      .order('id')
+      .range(req.from, req.to)
+    if (error) throw toRepoError(error)
+    return { rows: (data ?? []) as { id: string; supplier_id: string | null }[], total: null }
+  })
   const counts = new Map<string, number>()
-  for (const row of (data ?? []) as { supplier_id: string | null }[]) {
+  for (const row of rows) {
     if (row.supplier_id) counts.set(row.supplier_id, (counts.get(row.supplier_id) ?? 0) + 1)
   }
   return counts

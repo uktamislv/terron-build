@@ -55,6 +55,14 @@ function toFilters(f: FilterForm): RequestFilters {
 
 const OPEN: readonly RequestStatus[] = ['kutilmoqda', 'tasdiqlandi']
 
+/** Smeta holati natijasi: qaysi sahifa qatorlari va qaysi urinish uchun yuklangan. */
+interface NormsState {
+  rows: MaterialRequest[]
+  attempt: number
+  map: Map<string, NormUsage[]> | null
+  error: string | null
+}
+
 /**
  * So'rov qatori uchun smeta holati (hozirgi holat bo'yicha): qolgan / ortiqcha (qizil) / smetada yo'q /
  * obyektda joriy smeta yo'q, ishlatilish foizi. `objectNorms` — obyektning barcha `norm_usage` qatorlari.
@@ -101,8 +109,10 @@ export function RequestsPage() {
   }))
   const [page, setPage] = useState(0)
   const [data, setData] = useState<{ rows: MaterialRequest[]; total: number } | null>(null)
-  // obyekt → norma qatorlari (faqat so'ralgan obyektlar; yo'q bo'lsa — hali yuklanmagan)
-  const [norms, setNorms] = useState<Map<string, NormUsage[]> | null>(null)
+  // obyekt → norma qatorlari (sahifadagi obyektlarning barcha qatorlari). Natija qaysi qatorlar va urinish uchun
+  // yuklangani bilan saqlanadi — boshqa sahifa / eski urinish normalari ko'rsatilmaydi
+  const [normsState, setNormsState] = useState<NormsState | null>(null)
+  const [normsKey, setNormsKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -127,23 +137,46 @@ export function RequestsPage() {
   useEffect(() => {
     let alive = true
     listRequests(toFilters(form), page)
-      .then(async (result) => {
+      .then((result) => {
         if (!alive) return
+        // Oxirgi sahifadagi oxirgi qator tasdiqlandi / rad etildi (filtrdan chiqdi) — bo'sh sahifa emas, oldingisi
+        if (result.rows.length === 0 && page > 0) {
+          setPage(Math.max(0, Math.min(page - 1, Math.ceil(result.total / REQUESTS_PAGE_SIZE) - 1)))
+          return
+        }
         setData(result)
         setError(null)
-        const objectIds = [...new Set(result.rows.map((r) => r.object_id))]
-        // Smeta holati — qo'shimcha: xato bo'lsa ham ro'yxat ko'rsatiladi
-        const rows = await listNormUsage({ objectIds }).catch(() => [] as NormUsage[])
-        if (!alive) return
-        const map = new Map<string, NormUsage[]>(objectIds.map((id) => [id, []]))
-        for (const n of rows) map.get(n.object_id)?.push(n)
-        setNorms(map)
       })
       .catch((err: unknown) => alive && setError(errorText(err)))
     return () => {
       alive = false
     }
   }, [form, page, reloadKey])
+
+  // Smeta holati — qo'shimcha: xato bo'lsa ham ro'yxat ko'rsatiladi ("—" va qayta urinish). Faqat sahifadagi
+  // obyektlar; yangi yuklashdan oldin eski (boshqa sahifa) normalari tozalanadi
+  const rows = data?.rows
+  useEffect(() => {
+    if (!rows) return
+    let alive = true
+    const objectIds = [...new Set(rows.map((r) => r.object_id))]
+    // Faqat obyekt bo'yicha: obyektning barcha norma qatorlari kerak — material filtri bo'sh ro'yxatni
+    // "obyektda joriy smeta yo'q" deb ko'rsatib qo'yardi ("Smetada yo'q" o'rniga)
+    listNormUsage({ objectIds })
+      .then((list) => {
+        if (!alive) return
+        const map = new Map<string, NormUsage[]>(objectIds.map((id) => [id, []]))
+        for (const n of list) map.get(n.object_id)?.push(n)
+        setNormsState({ rows, attempt: normsKey, map, error: null })
+      })
+      .catch((err: unknown) => alive && setNormsState({ rows, attempt: normsKey, map: null, error: errorText(err) }))
+    return () => {
+      alive = false
+    }
+  }, [rows, normsKey])
+  const currentNorms = normsState && normsState.rows === rows && normsState.attempt === normsKey ? normsState : null
+  const norms = currentNorms?.map ?? null
+  const normsError = currentNorms?.error ?? null
 
   const update = (patch: Partial<FilterForm>) => {
     setForm((f) => ({ ...f, ...patch }))
@@ -229,7 +262,14 @@ export function RequestsPage() {
     </>
   )
   const neededText = (r: MaterialRequest) => (r.needed_by ? formatDate(`${r.needed_by}T12:00:00+05:00`) : '—')
-  const estimate = (r: MaterialRequest) => (norms ? <EstimateCell request={r} objectNorms={norms.get(r.object_id) ?? []} /> : null)
+  const estimate = (r: MaterialRequest) =>
+    norms ? (
+      <EstimateCell request={r} objectNorms={norms.get(r.object_id) ?? []} />
+    ) : normsError ? (
+      <span data-testid="norm-unavailable" className="text-muted">
+        —
+      </span>
+    ) : null
 
   return (
     <div className="flex flex-col gap-5">
@@ -284,6 +324,7 @@ export function RequestsPage() {
 
       {error && <RetryNotice message={error} onRetry={reload} />}
       {actionError && !rejecting && !purchasing && <Notice>{actionError}</Notice>}
+      {data && normsError && <RetryNotice message={tp.normsError} onRetry={() => setNormsKey((k) => k + 1)} />}
       {!data && !error && <Spinner />}
 
       {data && (
@@ -360,7 +401,7 @@ export function RequestsPage() {
                     </span>
                   )}
                   {decision(r)}
-                  {norms && <span className="mt-1 flex-col !items-stretch">{estimate(r)}</span>}
+                  {(norms || normsError) && <span className="mt-1 flex-col !items-stretch">{estimate(r)}</span>}
                 </>
               }
               qty={{ value: r.qty_input, unit: inputUnit(r) }}

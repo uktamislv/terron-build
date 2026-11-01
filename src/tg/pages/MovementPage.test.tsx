@@ -53,6 +53,7 @@ vi.mock('@/data/materialsRepo', async (importOriginal) => ({
 vi.mock('@/data/movementsRepo', () => ({
   createMovement: vi.fn(),
   listMyMovements: vi.fn(),
+  listMyMovementsSince: vi.fn(async () => []),
   MOVEMENTS_PAGE_SIZE: 50,
 }))
 vi.mock('@/data/openPurchasesRepo', () => ({

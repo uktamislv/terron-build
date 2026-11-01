@@ -43,7 +43,7 @@ vi.mock('@/data/materialsRepo', async (importOriginal) => ({
   listMaterials: vi.fn(),
 }))
 vi.mock('@/data/normsRepo', () => ({ getNormUsage: vi.fn(), listNormUsage: vi.fn() }))
-vi.mock('@/data/requestsRepo', () => ({ createRequest: vi.fn(), listMyRequests: vi.fn(async () => []) }))
+vi.mock('@/data/requestsRepo', () => ({ createRequest: vi.fn(), getRequestById: vi.fn(), listMyRequests: vi.fn(async () => []) }))
 vi.mock('@/data/transfersRepo', () => ({
   createTransfer: vi.fn(async () => 'tr1'),
   listMyTransfers: vi.fn(async () => []),
@@ -276,5 +276,40 @@ describe('/tg/request — O‘tkazma', () => {
     await pickMaterial('Sement')
     expect(await screen.findByText(tt.noTargets)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: tt.save })).not.toBeInTheDocument()
+  })
+})
+
+describe('Audit 4 — so‘rov formasi', () => {
+  const prefillEntry = {
+    pathname: '/tg/request',
+    state: { prefill: { objectId: 'o-a', materialId: 'm-sem', qtyBase: '100', note: 'Tugayapti' } },
+  }
+
+  it('3: "Tugayotganlar" dan to‘ldirish bir marta — bo‘lim almashtirilib qaytilganda forma bo‘sh', async () => {
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [prefillEntry] })} />)
+    expect(await screen.findByLabelText(tm.qty)).toHaveValue('100')
+    fireEvent.click(screen.getByRole('button', { name: tr.tabTransfer }))
+    // To'ldirilgan forma — chiqish tasdig'i
+    fireEvent.click(await screen.findByRole('button', { name: t.tg.discard.leave }))
+    await waitFor(() => expect(screen.getByRole('button', { name: tr.tabTransfer })).toHaveAttribute('aria-pressed', 'true'))
+    fireEvent.click(screen.getByRole('button', { name: tr.tabRequest }))
+    // Material to'ri (prefill qayta qo'llanmadi)
+    expect(await screen.findByRole('region', { name: tm.chooseMaterial })).toBeInTheDocument()
+    expect(screen.queryByLabelText(tm.qty)).not.toBeInTheDocument()
+  })
+
+  it('2: javobsiz qolgan so‘rov — qayta bosishda id bo‘yicha topiladi, ikkinchi so‘rov yaratilmaydi', async () => {
+    vi.mocked(requestsRepo.createRequest).mockRejectedValueOnce(new RepoError('network'))
+    vi.mocked(requestsRepo.getRequestById).mockResolvedValue(request({ id: 'lost' }))
+    open()
+    await pickMaterial('Sement')
+    typeQty('3')
+    fireEvent.click(screen.getByRole('button', { name: tr.save }))
+    expect(await screen.findByText(t.errors.network)).toBeInTheDocument()
+    const sentId = vi.mocked(requestsRepo.createRequest).mock.calls[0]?.[0].id
+    fireEvent.click(screen.getByRole('button', { name: tr.save }))
+    expect(await screen.findByText(t.tg.auto.recoveredSave)).toBeInTheDocument()
+    expect(requestsRepo.getRequestById).toHaveBeenCalledWith(sentId)
+    expect(requestsRepo.createRequest).toHaveBeenCalledTimes(1)
   })
 })

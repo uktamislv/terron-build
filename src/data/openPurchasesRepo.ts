@@ -1,3 +1,4 @@
+import { companyScopeArg } from './companyScope'
 import { toRepoError } from './errors'
 import { getSupabase } from './supabaseClient'
 import type { MyOpenPurchase, OpenPurchase } from './types'
@@ -57,10 +58,14 @@ interface RawMyOpenPurchase {
 /**
  * "Qabul kutilmoqda": chaqiruvchining obyektlaridagi to'liq qabul qilinmagan xaridlar (RPC
  * `open_purchases_for_my_objects`; prorab/omborchi — a'zo obyektlar, admin — firma, boshqalar — bo'sh).
- * Raqamlar satrga keltiriladi.
+ * Raqamlar satrga keltiriladi. Faol firma (super_admin) o'rnatilgan bo'lsa — `p_company_id` (aks holda
+ * parametr yuborilmaydi, server default — o'z firmasi).
  */
 export async function listMyOpenPurchases(): Promise<MyOpenPurchase[]> {
-  const { data, error } = await getSupabase().rpc('open_purchases_for_my_objects')
+  const scope = companyScopeArg()
+  const { data, error } = scope.p_company_id
+    ? await getSupabase().rpc('open_purchases_for_my_objects', scope)
+    : await getSupabase().rpc('open_purchases_for_my_objects')
   if (error) throw toRepoError(error)
   return ((data ?? []) as RawMyOpenPurchase[]).map((r) => ({
     purchase_id: r.purchase_id,

@@ -106,6 +106,30 @@ describe('movementsRepo', () => {
     await expect(createMovement({ ...input, qtyInput: '3' })).rejects.toMatchObject({ code: 'draft_conflict' })
   })
 
+  it('createMovement: 23505, saqlangan qator sana, bog‘langan xarid yoki izoh bilan farq qiladi — draft_conflict (round 4)', async () => {
+    const input = {
+      id: 'd1',
+      companyId: 'c',
+      type: 'kirim' as const,
+      objectId: 'o',
+      materialId: 'm',
+      unitId: 'u',
+      qtyInput: '3',
+      note: 'izoh',
+      occurredAt: '2026-10-24T05:00:00.000Z',
+      purchaseId: 'pu1',
+    }
+    const same = { ...raw, object_id: 'o', material_id: 'm', unit_id: 'u', note: 'izoh', occurred_at: '2026-10-24T05:00:00+00:00', purchase_id: 'pu1' }
+    const dup = { data: null, error: { code: '23505', message: 'dup "movements_pkey"', hint: null } }
+    // Aynan o'sha yozuv (vaqt boshqa formatda) — saqlangan qator
+    fake.results.push(dup, { data: same, error: null })
+    await expect(createMovement(input)).resolves.toMatchObject({ id: 'mv1' })
+    for (const diff of [{ note: 'boshqa' }, { occurred_at: '2026-10-23T05:00:00Z' }, { purchase_id: null }]) {
+      fake.results.push(dup, { data: { ...same, ...diff }, error: null })
+      await expect(createMovement(input)).rejects.toMatchObject({ code: 'draft_conflict' })
+    }
+  })
+
   it('createMovement: 23505 va qator topilmasa — duplicate xatosi', async () => {
     fake.results.push({ data: null, error: { code: '23505', message: 'dup "movements_pkey"', hint: null } })
     fake.results.push({ data: null, error: { code: 'PGRST116', message: 'none' } })

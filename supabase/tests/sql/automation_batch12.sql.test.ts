@@ -789,7 +789,7 @@ describe('G: chek', () => {
     expect(r.upd).toBe('5000.00')
   })
 
-  it('P2-1: keshda seller_tin va total null bo`lsa ham — endi tasdiqlanmaydi (audit B6); klient STIR saqlanadi', async () => {
+  it('P2-1: keshda seller_tin va total null bo`lsa ham — endi tasdiqlanmaydi (audit B6); klient summa / STIR saqlanmaydi (4-tur F3)', async () => {
     const r = await as('taminotchi', async (tx) => {
       const me = P('taminotchi')
       await sys(tx, () =>
@@ -800,8 +800,9 @@ describe('G: chek', () => {
       })
       return one(tx, `select receipt_verified, receipt_total::text, seller_tin from public.purchases where id = $1`, [p])
     })
-    // audit_fixes B6: keshda summa, qator va chek sanasi yo'q — tasdiqlanmaydi (STIR baribir saqlanadi)
-    expect(r).toEqual({ receipt_verified: false, receipt_total: '700.00', seller_tin: '302222222' })
+    // audit_fixes B6: keshda summa, qator va chek sanasi yo'q — tasdiqlanmaydi.
+    // 4-tur F3: kesh topilgan — summa va STIR faqat keshdan (null), klient qiymati saqlanmaydi.
+    expect(r).toEqual({ receipt_verified: false, receipt_total: null, seller_tin: null })
   })
 
   it('P2-2: ko`p qatorli chek (payload.items > 1) — chek_farqi yo`q (jami taqqoslanmaydi)', async () => {

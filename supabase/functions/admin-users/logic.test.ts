@@ -38,7 +38,10 @@ function fake(
     callerAuthId?: string | null
     target?: TargetProfile | null
     createResults?: CreateAuthUserResult[]
-    updateResults?: UpdateAuthUserResult[]
+    /** Navbatdagi updateAuthUser natijalari; Error — tashlanadi. */
+    updateResults?: (UpdateAuthUserResult | Error)[]
+    /** getAuthUserById — yangilashdan oldingi app_metadata (null — user yo'q). */
+    authMeta?: Record<string, unknown> | null
     existingByEmail?: AuthUserInfo | null
     linkedProfileOf?: Record<string, string>
     linkResult?: boolean
@@ -47,6 +50,8 @@ function fake(
     /** Boshqa (maqsad bo'lmagan) profillar — id → profil. */
     otherProfiles?: Record<string, TargetProfile>
     phoneInOther?: boolean
+    authEmail?: string | null
+    sessionThrows?: boolean
   } = {},
 ) {
   const calls = {
@@ -60,6 +65,7 @@ function fake(
     audit: [] as AuthEvent[],
     logs: [] as unknown[],
     phoneChecks: [] as { companyId: string; phone: string }[],
+    sessions: [] as string[],
   }
   const creates = [...(opts.createResults ?? [])]
   const updates = [...(opts.updateResults ?? [])]
@@ -81,8 +87,14 @@ function fake(
     },
     updateAuthUser: async (id, input) => {
       calls.update.push({ id, input })
-      return updates.shift() ?? { ok: true }
+      const next = updates.shift() ?? { ok: true }
+      if (next instanceof Error) throw next
+      return next
     },
+    getAuthUserById: async (id) =>
+      opts.authMeta === null
+        ? null
+        : { id, email: 'me@example.com', app_metadata: opts.authMeta ?? { kind: 'web', company_id: 'company-a' } },
     findAuthUserByEmail: async () => opts.existingByEmail ?? null,
     findProfileIdByAuthUserId: async (id) => opts.linkedProfileOf?.[id] ?? null,
     lastProfileCompanyByAuthUserId: async (id) => opts.lastCompanyOf?.[id] ?? null,
@@ -99,6 +111,12 @@ function fake(
     },
     setLoginKind: async (profileId, kind) => {
       calls.loginKind.push({ profileId, kind })
+    },
+    getAuthUserEmail: async () => (opts.authEmail === undefined ? 'me@example.com' : opts.authEmail),
+    createSession: async (email) => {
+      calls.sessions.push(email)
+      if (opts.sessionThrows) throw new Error('generateLink down')
+      return { access_token: 'new-access', refresh_token: 'new-refresh', expires_at: 1900000000 }
     },
     logAuthEvent: async (e) => {
       calls.audit.push(e)
@@ -251,11 +269,11 @@ describe('admin-users: set_login', () => {
     const f = fake({ target: target({ auth_user_id: 'auth-old' }) })
     const r = await handleAdminUsers(AUTH, body({ email: 'new@example.com' }), f.deps)
     expect(r.status).toBe(200)
+    const meta = { kind: 'web', company_id: 'company-a', tg_user_id: null, must_change_password: true }
     expect(f.calls.update).toEqual([
-      {
-        id: 'auth-old',
-        input: { email: 'new@example.com', password: PASSWORD, appMetadata: { must_change_password: true } },
-      },
+      // 4-tur: avval faqat metadata (kind='web'), keyin parol — trigger parol UPDATE'ida kind='tg' ko'rmasin
+      { id: 'auth-old', input: { appMetadata: meta } },
+      { id: 'auth-old', input: { email: 'new@example.com', password: PASSWORD, appMetadata: meta } },
     ])
     expect(f.calls.loginKind).toEqual([{ profileId: TARGET_ID, kind: 'web' }])
     expect(f.calls.create).toHaveLength(0)
@@ -290,19 +308,19 @@ describe('admin-users: set_login', () => {
   it('yangilashda email band, egasi yetim → o\'chirib qayta yangilanadi', async () => {
     const f = fake({
       target: target({ auth_user_id: 'auth-me' }),
-      updateResults: [exists],
+      updateResults: [{ ok: true }, exists],
       existingByEmail: { id: 'auth-orphan', email: 'x@example.com', app_metadata: WEB_META },
     })
     const r = await handleAdminUsers(AUTH, body({ email: 'x@example.com' }), f.deps)
     expect(r.status).toBe(200)
     expect(f.calls.deleted).toEqual(['auth-orphan'])
-    expect(f.calls.update).toHaveLength(2)
+    expect(f.calls.update).toHaveLength(3)
   })
 
   it('yangilashda email boshqa profilniki → 409 login_taken', async () => {
     const f = fake({
       target: target({ auth_user_id: 'auth-me' }),
-      updateResults: [exists],
+      updateResults: [{ ok: true }, exists],
       existingByEmail: { id: 'auth-busy', email: 'x@example.com', app_metadata: {} },
       linkedProfileOf: { 'auth-busy': 'p-other' },
       otherProfiles: { 'p-other': target({ id: 'p-other' }) },
@@ -509,12 +527,21 @@ describe('admin-users: audit 3 — change_password (E3)', () => {
 
   it('o‘z JWT bilan → parol o‘rnatiladi va must_change_password (app + user metadata) false', async () => {
     const f = fake()
-    expect(await handleAdminUsers(AUTH, cp(), f.deps)).toEqual({ status: 200, body: { ok: true } })
+    expect(await handleAdminUsers(AUTH, cp(), f.deps)).toEqual({
+      status: 200,
+      body: { ok: true, session: { access_token: 'new-access', refresh_token: 'new-refresh', expires_at: 1900000000 } },
+    })
     expect(f.calls.jwt).toEqual(['caller.jwt.token'])
+    const webMeta = { kind: 'web', company_id: 'company-a', tg_user_id: null }
     expect(f.calls.update).toEqual([
+      { id: 'caller-auth', input: { appMetadata: webMeta } },
       {
         id: 'caller-auth',
-        input: { password: 'Yangi-Parol-1', appMetadata: { must_change_password: false }, userMetadata: { must_change_password: false } },
+        input: {
+          password: 'Yangi-Parol-1',
+          appMetadata: { ...webMeta, must_change_password: false },
+          userMetadata: { must_change_password: false },
+        },
       },
     ])
     expect(JSON.stringify(f.calls.logs)).not.toContain('Yangi-Parol-1')
@@ -523,7 +550,7 @@ describe('admin-users: audit 3 — change_password (E3)', () => {
   it('profile_id / boshqa foydalanuvchi qabul qilinmaydi — faqat JWT egasi', async () => {
     const f = fake()
     await handleAdminUsers(AUTH, cp({ profile_id: TARGET_ID }), f.deps)
-    expect(f.calls.update.map((u) => u.id)).toEqual(['caller-auth'])
+    expect(f.calls.update.map((u) => u.id)).toEqual(['caller-auth', 'caller-auth'])
   })
 
   it('JWT yo‘q / yaroqsiz → 401; faol profil yo‘q → 403; hech narsa yangilanmaydi', async () => {
@@ -542,7 +569,7 @@ describe('admin-users: audit 3 — change_password (E3)', () => {
     expect((await handleAdminUsers(AUTH, cp({ password: 'a'.repeat(73) }), f.deps)).body).toEqual({ error: 'password_too_long' })
     expect((await handleAdminUsers(AUTH, cp({ password: 5 }), f.deps)).body).toEqual({ error: 'invalid_request' })
     expect(f.calls.update).toEqual([])
-    const g = fake({ updateResults: [{ ok: false, reason: 'weak_password' }] })
+    const g = fake({ updateResults: [{ ok: true }, { ok: false, reason: 'weak_password' }] })
     expect((await handleAdminUsers(AUTH, cp(), g.deps)).body).toEqual({ error: 'weak_password' })
   })
 
@@ -552,5 +579,140 @@ describe('admin-users: audit 3 — change_password (E3)', () => {
       expect(await handleAdminUsers(AUTH, cp(), f.deps)).toEqual({ status: 403, body: { error: 'forbidden' } })
       expect(f.calls.update).toEqual([])
     }
+  })
+})
+
+describe('admin-users: 4-tur — Telegram auth user veb loginga aylanadi, yangi sessiya', () => {
+  it('set_login: mavjud tg auth user → kind web, tg_user_id null (merge o‘chiradi), parol metadatadan keyin', async () => {
+    const f = fake({ target: target({ auth_user_id: 'auth-tg' }) })
+    expect((await handleAdminUsers(AUTH, body(), f.deps)).status).toBe(200)
+    expect(f.calls.update).toHaveLength(2)
+    const [first, second] = f.calls.update
+    expect(first?.input.password).toBeUndefined()
+    expect(first?.input.appMetadata).toMatchObject({ kind: 'web', tg_user_id: null, company_id: 'company-a' })
+    expect(second?.input.password).toBe(PASSWORD)
+    expect(second?.input.appMetadata).toMatchObject({ kind: 'web', tg_user_id: null, must_change_password: true })
+  })
+
+  it('set_login: metadata yangilanmasa (not_found) → 500, parol yozilmaydi', async () => {
+    const f = fake({ target: target({ auth_user_id: 'auth-gone' }), updateResults: [{ ok: false, reason: 'not_found' }] })
+    expect(await handleAdminUsers(AUTH, body(), f.deps)).toEqual({ status: 500, body: { error: 'internal' } })
+    expect(f.calls.update).toHaveLength(1)
+  })
+
+  it('set_login: yangilashda email band, yetim → bo‘shatib qayta urinish ham kind web bilan', async () => {
+    const f = fake({
+      target: target({ auth_user_id: 'auth-old' }),
+      updateResults: [{ ok: true }, exists, { ok: true }],
+      existingByEmail: { id: 'auth-orphan', email: PHONE_EMAIL, app_metadata: WEB_META },
+    })
+    expect((await handleAdminUsers(AUTH, body(), f.deps)).status).toBe(200)
+    expect(f.calls.deleted).toEqual(['auth-orphan'])
+    expect(f.calls.update.map((u) => u.input.appMetadata?.kind)).toEqual(['web', 'web', 'web'])
+  })
+
+  it('change_password: metadata yangilanmasa → 500, parol yozilmaydi', async () => {
+    const f = fake({ updateResults: [{ ok: false, reason: 'not_found' }] })
+    const r = await handleAdminUsers(AUTH, { action: 'change_password', password: 'Yangi-Parol-1' }, f.deps)
+    expect(r).toEqual({ status: 500, body: { error: 'internal' } })
+    expect(f.calls.update).toHaveLength(1)
+    expect(f.calls.sessions).toEqual([])
+  })
+
+  it('change_password: yangi sessiya JWT egasining emaili uchun beriladi', async () => {
+    const f = fake()
+    await handleAdminUsers(AUTH, { action: 'change_password', password: 'Yangi-Parol-1' }, f.deps)
+    expect(f.calls.sessions).toEqual(['me@example.com'])
+  })
+
+  it('change_password: sessiya berib bo‘lmasa (yoki email yo‘q) → 200, session null, log error', async () => {
+    for (const opts of [{ sessionThrows: true }, { authEmail: null }]) {
+      const f = fake(opts)
+      const r = await handleAdminUsers(AUTH, { action: 'change_password', password: 'Yangi-Parol-1' }, f.deps)
+      expect(r).toEqual({ status: 200, body: { ok: true, session: null } })
+      expect(f.calls.update).toHaveLength(2)
+      expect(f.calls.logs.some((l) => Array.isArray(l) && l[0] === 'error')).toBe(true)
+      expect(JSON.stringify(f.calls.logs)).not.toContain('Yangi-Parol-1')
+    }
+  })
+
+  const TG_META = { kind: 'tg', tg_user_id: 777, company_id: 'company-a', must_change_password: false }
+  const errorLogs = (logs: unknown[]) => logs.filter((l) => Array.isArray(l) && l[0] === 'error')
+
+  it.each([
+    ['weak_password', { ok: false as const, reason: 'weak_password' as const }, 400],
+    ['email band (boshqa profil)', exists, 409],
+    ['xato tashlansa', new Error('gotrue down'), 500],
+  ])('set_login: ikkinchi bosqich muvaffaqiyatsiz (%s) → avvalgi app_metadata qaytariladi', async (_n, second, status) => {
+    const f = fake({
+      target: target({ auth_user_id: 'auth-tg' }),
+      authMeta: TG_META,
+      updateResults: [{ ok: true }, second],
+      existingByEmail: { id: 'auth-other', email: PHONE_EMAIL, app_metadata: WEB_META },
+      linkedProfileOf: { 'auth-other': 'p-other' },
+      otherProfiles: { 'p-other': target({ id: 'p-other' }) },
+    })
+    expect((await handleAdminUsers(AUTH, body(), f.deps)).status).toBe(status)
+    expect(f.calls.update).toHaveLength(3)
+    const rollback = f.calls.update[2]
+    expect(rollback?.id).toBe('auth-tg')
+    expect(rollback?.input).toEqual({ appMetadata: TG_META })
+    expect(f.calls.loginKind).toEqual([])
+  })
+
+  it('set_login: avval bo‘lmagan kalitlar qaytarishda null (merge o‘chiradi)', async () => {
+    const f = fake({
+      target: target({ auth_user_id: 'auth-tg' }),
+      authMeta: { kind: 'tg', tg_user_id: 777 },
+      updateResults: [{ ok: true }, { ok: false, reason: 'weak_password' }],
+    })
+    await handleAdminUsers(AUTH, body(), f.deps)
+    expect(f.calls.update[2]?.input.appMetadata).toEqual({ kind: 'tg', tg_user_id: 777, company_id: null, must_change_password: null })
+  })
+
+  it('set_login: qaytarish ham muvaffaqiyatsiz → error log, asl javob (400)', async () => {
+    const f = fake({
+      target: target({ auth_user_id: 'auth-tg' }),
+      authMeta: TG_META,
+      updateResults: [{ ok: true }, { ok: false, reason: 'weak_password' }, new Error('rollback down')],
+    })
+    expect(await handleAdminUsers(AUTH, body(), f.deps)).toEqual({ status: 400, body: { error: 'weak_password' } })
+    expect(JSON.stringify(errorLogs(f.calls.logs))).toContain('rollback down')
+    expect(JSON.stringify(f.calls.logs)).not.toContain(PASSWORD)
+  })
+
+  it('set_login: muvaffaqiyatda qaytarilmaydi; auth user o‘qilmasa → 500, hech narsa yozilmaydi', async () => {
+    const ok = fake({ target: target({ auth_user_id: 'auth-tg' }), authMeta: TG_META })
+    expect((await handleAdminUsers(AUTH, body(), ok.deps)).status).toBe(200)
+    expect(ok.calls.update).toHaveLength(2)
+    const gone = fake({ target: target({ auth_user_id: 'auth-gone' }), authMeta: null })
+    expect((await handleAdminUsers(AUTH, body(), gone.deps)).status).toBe(500)
+    expect(gone.calls.update).toEqual([])
+  })
+
+  it('change_password: parol bosqichi xato tashlasa → avvalgi metadata qaytariladi, 500', async () => {
+    const f = fake({ authMeta: TG_META, updateResults: [{ ok: true }, new Error('gotrue down')] })
+    const r = await handleAdminUsers(AUTH, { action: 'change_password', password: 'Yangi-Parol-1' }, f.deps)
+    expect(r).toEqual({ status: 500, body: { error: 'internal' } })
+    expect(f.calls.update[2]?.input).toEqual({ appMetadata: TG_META })
+    expect(f.calls.sessions).toEqual([])
+  })
+
+  it('change_password: qaytarish muvaffaqiyatsiz (not_found) → error log, asl javob', async () => {
+    const f = fake({
+      authMeta: TG_META,
+      updateResults: [{ ok: true }, { ok: false, reason: 'weak_password' }, { ok: false, reason: 'not_found' }],
+    })
+    const r = await handleAdminUsers(AUTH, { action: 'change_password', password: 'Yangi-Parol-1' }, f.deps)
+    expect(r).toEqual({ status: 400, body: { error: 'weak_password' } })
+    expect(f.calls.update).toHaveLength(3)
+    expect(JSON.stringify(errorLogs(f.calls.logs))).toContain('qaytarilmadi')
+  })
+
+  it('change_password: GoTrue weak_password (parol bosqichida) → 400, sessiya berilmaydi', async () => {
+    const f = fake({ updateResults: [{ ok: true }, { ok: false, reason: 'weak_password' }] })
+    const r = await handleAdminUsers(AUTH, { action: 'change_password', password: 'Yangi-Parol-1' }, f.deps)
+    expect(r).toEqual({ status: 400, body: { error: 'weak_password' } })
+    expect(f.calls.sessions).toEqual([])
   })
 })

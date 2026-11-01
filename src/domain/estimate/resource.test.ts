@@ -215,6 +215,29 @@ describe('parseResourceEstimate', () => {
     ])
   })
 
+  it('matn katakdagi noaniq son ("1.500", "150.000") — ambiguous; vergul kasr ("2,500" = 2,5), "1,5", "1 500", son katak — yo\'q', () => {
+    const rows: Cell[][] = [
+      ...RESOURCE_LRV.slice(0, 7),
+      ['1.1', '009219', 'ВОДА', 'М3', '1', '1.500', 10, 15, null, null, 15],
+      ['1.2', '009219', 'ВОДА', 'М3', '1', '1', '150.000', 150000, null, null, 150000],
+      ['1.3', '009219', 'ВОДА', 'М3', '2,500', '', 10, 25, null, null, 25],
+      ['1.4', '009219', 'ВОДА', 'М3', '1', '1,5', '1 500', 2250, null, null, 2250],
+      ['1.5', '009219', 'ВОДА', 'М3', '1', 1.5, 1500, 2250, null, null, 2250],
+      ['2', 'E1', 'Работа', 'М3', '1', '1.250'],
+      ['2.1', '009219', 'ВОДА', 'М3', '2', '', 10, 20, null, null, 20],
+    ]
+    const p = parseResourceEstimate(rows, LAYOUT)
+    expect(p.skipped.filter((s) => s.reason === 'ambiguous').map((s) => s.rowNumber)).toEqual([8, 9, 13])
+    expect(p.resources.map((r) => [r.rowNumber, r.qty, r.price])).toEqual([
+      // "2,500" — norma 2,5 (vergul kasr) × ish hajmi
+      [10, '1.25', '10'],
+      [11, '1.5', '1500'],
+      [12, '1.5', '1500'],
+    ])
+    // Noaniq ish hajmidan resurs miqdori hisoblanmaydi (2.1 — norma × hajm) → invalid
+    expect(p.skipped.find((s) => s.rowNumber === 14)?.reason).toBe('invalid')
+  })
+
   it('bo\'sh jadval', () => {
     expect(parseResourceEstimate([], LAYOUT)).toEqual({
       works: [],

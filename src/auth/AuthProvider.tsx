@@ -94,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null)
   }, [])
   const clearNotice = useCallback(() => setNotice(null), [])
+  const showNotice = useCallback((next: Exclude<AuthNotice, null>) => setNotice(next), [])
   const reloadProfile = useCallback(() => setVersion((v) => v + 1), [])
   const refreshSession = useCallback(async () => {
     if (!configured) return
@@ -110,11 +111,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profileError,
       notice,
       clearNotice,
+      showNotice,
       signOut,
       reloadProfile,
       refreshSession,
     }),
-    [configured, loading, session, profile, profileError, notice, clearNotice, signOut, reloadProfile, refreshSession],
+    [configured, loading, session, profile, profileError, notice, clearNotice, showNotice, signOut, reloadProfile, refreshSession],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

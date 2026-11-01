@@ -1,4 +1,4 @@
-import { decEq, ensureSameDraft } from './draftConflict'
+import { decEq, ensureSameDraft, sameInstant, sameOptional } from './draftConflict'
 import { isPkeyConflict, toRepoError } from './errors'
 import { chunkOpts, fetchAll, type ChunkOpts } from './fetchAll'
 import { softDeleteById, updateById } from './rowUpdate'
@@ -94,8 +94,8 @@ function clean(value: string | null | undefined): string | null {
 /**
  * Kirim/chiqim yaratadi. Javob — saqlangan qator (bazada hisoblangan `qty_base` bilan).
  * Idempotent: oldingi urinish aslida saqlangan bo'lsa (javob yo'qolgan), shu `id` bilan 23505 keladi —
- * unda saqlangan qator o'qib qaytariladi. U boshqa yozuv bo'lsa (tur, obyekt, material, birlik yoki miqdor
- * farq qiladi) — `draft_conflict`.
+ * unda saqlangan qator o'qib qaytariladi. U boshqa yozuv bo'lsa (tur, obyekt, material, birlik, miqdor,
+ * sana (yuborilgan bo'lsa), bog'langan xarid yoki izoh farq qiladi) — `draft_conflict`.
  */
 export async function createMovement(input: NewMovement): Promise<Movement> {
   const row: Record<string, unknown> = {
@@ -126,7 +126,10 @@ export async function createMovement(input: NewMovement): Promise<Movement> {
             existing.object_id === input.objectId &&
             existing.material_id === input.materialId &&
             existing.unit_id === input.unitId &&
-            decEq(existing.qty_input, input.qtyInput),
+            decEq(existing.qty_input, input.qtyInput) &&
+            sameInstant(existing.occurred_at, input.occurredAt) &&
+            sameOptional(existing.purchase_id, input.type === 'kirim' ? input.purchaseId : null) &&
+            sameOptional(existing.note, clean(input.note)),
         )
       }
     }
@@ -189,6 +192,22 @@ export async function listMyMovements(profileId: string, limit = 50): Promise<Mo
     .from('movements')
     .select(MOVEMENT_SELECT)
     .eq('created_by', profileId)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw toRepoError(error)
+  return withNames(((data ?? []) as unknown as RawMovement[]).map(normalize))
+}
+
+/**
+ * Foydalanuvchining shu vaqtdan (`created_at >= sinceIso`) kiritgan yozuvlari — masalan bugungi (Toshkent
+ * kuni boshidan). Yangisi birinchi, eng ko'pi `limit` ta. O'chirilganlari ham (RLS ko'rsatsa).
+ */
+export async function listMyMovementsSince(profileId: string, sinceIso: string, limit = 500): Promise<Movement[]> {
+  const { data, error } = await getSupabase()
+    .from('movements')
+    .select(MOVEMENT_SELECT)
+    .eq('created_by', profileId)
+    .gte('created_at', sinceIso)
     .order('created_at', { ascending: false })
     .limit(limit)
   if (error) throw toRepoError(error)

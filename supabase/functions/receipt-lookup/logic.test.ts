@@ -2,6 +2,7 @@
 // Fixture'lar sintetik: tuzilma ofd.soliq.uz chek komponentidan (26.10.2026), qiymatlar o'ylab topilgan.
 import { describe, expect, it } from 'vitest'
 import {
+  cacheMatchesQr,
   coerceReceiptData,
   decAdd,
   decDiv,
@@ -463,6 +464,31 @@ describe('handleReceiptLookup', () => {
     const r = await handleReceiptLookup(AUTH, { url: URL_CHECK }, deps)
     expect(r).toEqual({ status: 200, body: { receipt: cached, cached: true, verified: true } })
     expect(fetched).toEqual([])
+  })
+  it("4-tur: kesh boshqa terminal / chek raqamiga tegishli — keshga ishonilmaydi, jonli so'rov", async () => {
+    const cached = parseReceiptDocument(API_JSON, 'application/json', QR) as ReceiptData
+    for (const bad of [
+      { ...cached, terminalId: 'UZ999999999999' },
+      { ...cached, terminalId: null },
+      { ...cached, receiptNo: '644' },
+      { ...cached, fiscalSign: '999999999999' },
+    ]) {
+      const { deps, fetched } = fake({ cache: bad })
+      const r = await handleReceiptLookup(AUTH, { url: URL_CHECK }, deps)
+      expect((r.body as { cached: boolean }).cached).toBe(false)
+      expect(fetched).toEqual([QR.url])
+    }
+  })
+  it("4-tur: cacheMatchesQr — registr / bo'shliq / boshlang'ich nol farqi mos; raqam yo'q bo'lsa tekshirilmaydi", () => {
+    const base = { fiscalSign: QR.fiscalSign, terminalId: QR.terminalId, receiptNo: QR.receiptNo }
+    expect(cacheMatchesQr(base, QR)).toBe(true)
+    expect(cacheMatchesQr({ ...base, terminalId: ` ${QR.terminalId.toLowerCase()} ` }, QR)).toBe(true)
+    expect(cacheMatchesQr({ ...base, receiptNo: `00${QR.receiptNo}` }, QR)).toBe(true)
+    expect(cacheMatchesQr({ ...base, receiptNo: null }, QR)).toBe(true)
+    expect(cacheMatchesQr({ ...base, fiscalSign: null }, QR)).toBe(true)
+    expect(cacheMatchesQr({ ...base, terminalId: null }, QR)).toBe(false)
+    expect(cacheMatchesQr({ ...base, terminalId: 'UZ000000000002' }, QR)).toBe(false)
+    expect(cacheMatchesQr({ ...base, receiptNo: '1' }, QR)).toBe(false)
   })
   it('kesh xatosi — baribir ishlaydi', async () => {
     const { deps } = fake({ cacheThrows: true })

@@ -378,6 +378,8 @@ describe('narx og`ishi — evaluatePrice ↔ private.price_check', () => {
     },
     { name: '90 kundan eski — 90 kunlikka kirmaydi', window: 5, threshold: '8', history: [['500', '10', 200], ['500', '10', 150], ['1000', '10', 2], ['1000', '10', 1]], price: '100' },
     { name: 'kasr miqdorlar', window: 5, threshold: '8', history: [['1000000', '3.333333', 4], ['777777.77', '2.5', 2], ['123.45', '0.000123', 1]], price: '330000.1234' },
+    // SQL `total_amount > 0` ni LIMIT dan oldin qo'llaydi: bepul xarid oynadan joy olmaydi
+    { name: 'bepul (0 so`m) xarid oynaga kirmaydi', window: 2, threshold: '8', history: [['1000', '10', 5], ['1000', '10', 4], ['0', '10', 2]], price: '120' },
   ]
 
   it.each(V.map((v) => [v.name, v] as const))('%s', async (_n, v) => {
@@ -401,7 +403,8 @@ describe('narx og`ishi — evaluatePrice ↔ private.price_check', () => {
     const newestFirst = [...v.history].reverse()
     const ts = evaluatePrice({
       pricePerBase: v.price,
-      lastN: pts(newestFirst.slice(0, v.window)),
+      // `lastN` — oxirgi N ta PULLIK xarid (filtr LIMIT dan oldin, priceDeviation.ts hujjati)
+      lastN: pts(newestFirst.filter(([total]) => cmp(total, '0') > 0).slice(0, v.window)),
       last90: pts(newestFirst.filter(([, , d]) => d <= 90)),
       thresholdPct: v.threshold,
     })

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react'
 import { cx, EntryRow, type EntryKind, RetryNotice, SkeletonRows } from '@/components/ui'
-import { listMyMovements } from '@/data/movementsRepo'
+import { listMyMovementsSince } from '@/data/movementsRepo'
 import { listMyOpenPurchases } from '@/data/openPurchasesRepo'
 import type { Movement, MyOpenPurchase, Profile } from '@/data/types'
 import type { EntryType } from '@/domain/movements'
@@ -17,13 +17,15 @@ import { saveEntryType } from '../movement/prefs'
 import { haptic } from '../telegram'
 import { SectionTitle } from '../ui'
 import { Greeting } from './Greeting'
-import { todayOnly } from './usage'
+import { tashkentDayStartIso, todayOnly } from './usage'
 
 const th = t.tg.home
-const TODAY_LIMIT = 20
+/** Bugungi ro'yxatda ko'rsatiladigan qatorlar (hisoblagichlar — bugungi barcha yozuvlardan). */
+const TODAY_LIST_LIMIT = 20
 
 export function WorkerHome({ profile, sections }: { profile: Profile; sections?: ReactNode }) {
-  const recent = useLoad(() => listMyMovements(profile.id, TODAY_LIMIT), profile.id)
+  // Bugungi yozuvlar — sana chegarasi bilan (oxirgi N ta emas): hisoblagich 20 da to'xtab qolmasin
+  const recent = useLoad(() => listMyMovementsSince(profile.id, tashkentDayStartIso()), profile.id)
   // "Qabul kutilmoqda" — xato bo'lsa ko'rsatilmaydi (bosh ekran baribir ishlaydi)
   const open = useLoad(() => Promise.resolve().then(() => listMyOpenPurchases()), profile.id)
   const navigate = useNavigate()
@@ -150,7 +152,7 @@ export function WorkerHomeView({
         {today.data && today.data.length === 0 && <p className="text-sm text-muted">{th.todayEmpty}</p>}
         {today.data && today.data.length > 0 && (
           <ul className="flex flex-col gap-2">
-            {today.data.map((m) => (
+            {today.data.slice(0, TODAY_LIST_LIMIT).map((m) => (
               <MovementEntry key={m.id} m={m} />
             ))}
           </ul>

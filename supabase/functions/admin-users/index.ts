@@ -8,9 +8,12 @@ import { json, log, preflight, readJson } from '../_shared/http.ts'
 import {
   activeProfileByAuthUserId,
   createAuthUser,
+  createSession,
   deleteAuthUser,
   findAuthUserByEmail,
   getAdminClient,
+  getAuthUserById,
+  getAuthUserEmail,
   getAuthUserIdFromJwt,
   lastProfileCompanyByAuthUserId,
   linkAuthUser,
@@ -52,6 +55,9 @@ const deps: AdminUsersDeps = {
   linkAuthUser,
   lastProfileCompanyByAuthUserId,
   setLoginKind,
+  getAuthUserById,
+  getAuthUserEmail,
+  createSession,
   // Audit 3 (E2): xato (funksiya yo'q ham) — login berilmaydi (500), to'qnashuv jim o'tkazib yuborilmasin
   phoneInOtherCompany: async (companyId, phone) => {
     const { data, error } = await getAdminClient().rpc('svc_phone_in_other_company', {

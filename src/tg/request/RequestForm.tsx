@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Check } from 'lucide-react'
 import { Button, choiceClass, cx, Notice } from '@/components/ui'
 import { listNormUsage } from '@/data/normsRepo'
-import { createRequest } from '@/data/requestsRepo'
-import type { Material, NormUsage, ObjectRow, Profile } from '@/data/types'
+import { createRequest, getRequestById } from '@/data/requestsRepo'
+import type { Material, MaterialRequest, NormUsage, ObjectRow, Profile } from '@/data/types'
 import { defaultObjectId, validateMovementDraft, type DraftErrorCode, type DraftField } from '@/domain/movements'
 import { toBaseQty, unitLabel, validateQtyInput } from '@/domain/units'
 import { t } from '@/i18n'
@@ -11,6 +11,7 @@ import { errorText } from '@/i18n/errorText'
 import { formatDate, formatQty, tashkentIsoDate } from '@/lib/format'
 import { errorCodeOf } from '@/data/errors'
 import { draftFingerprint, useDraftId } from '../entry/useDraftId'
+import { useLostSave } from '../entry/useLostSave'
 import { BaseQtyBox } from '../entry/BaseQtyBox'
 import { MaterialGrid } from '../entry/MaterialGrid'
 import { ObjectBar, ObjectChooser } from '../entry/ObjectPicker'
@@ -43,6 +44,7 @@ export function RequestForm({
   materials,
   pinnedIds,
   prefill = null,
+  onPrefillUsed,
   onSaved,
   onDirtyChange,
 }: {
@@ -53,6 +55,8 @@ export function RequestForm({
   pinnedIds?: ReadonlySet<string>
   /** Batch 12 (K): "Tugayotganlar" dan — obyekt, material, miqdor (asosiy birlikda), izoh. */
   prefill?: RequestPrefill | null
+  /** Prefill formaga qo'yildi — sahifa uni unutadi (forma qayta ochilganda yana to'ldirilmasin). */
+  onPrefillUsed?: () => void
   onSaved: () => void
   /** Formada kiritilgan ma'lumot bor/yo'q — sahifa chiqishdan oldin tasdiq so'raydi. */
   onDirtyChange?: (dirty: boolean) => void
@@ -86,6 +90,15 @@ export function RequestForm({
   const savingRef = useRef(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedText, setSavedText] = useState<string | null>(null)
+  // Javobi kelmagan oldingi urinish aslida saqlangan ekan (qayta yozilmadi)
+  const [recovered, setRecovered] = useState(false)
+  const lostSave = useLostSave((id: string) => getRequestById(id))
+  // Prefill bir marta ishlatiladi: bo'lim almashtirilib forma qayta ochilsa — bo'sh forma
+  useEffect(() => {
+    if (prefill) onPrefillUsed?.()
+    // faqat birinchi ochilishda (prefill — boshlang'ich holatga o'qilgan)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // Obyektning barcha norma qatorlari: bo'sh — joriy smeta yo'q, material yo'q — smetada yo'q
   const [norms, setNorms] = useState<{ objectId: string; rows: NormUsage[] } | null>(null)
 
@@ -115,9 +128,12 @@ export function RequestForm({
       : objectNorms && materialId
         ? requestNormState(objectNorms, materialId, qtyBase)
         : null
+  // "Bugun / Ertaga" — joriy Toshkent sanasi bo'yicha (forma yarim tundan keyin ham ochiq tursa yangilanadi)
+  const today = tashkentIsoDate()
   const neededOptions = useMemo(
     () => NEEDED_OPTIONS.map((o) => ({ key: o.key, value: o.offset === null ? null : tashkentIsoDate(o.offset) })),
-    [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `today` — kun almashganini bildiradi
+    [today],
   )
 
   const pickMaterial = (m: Material) => {
@@ -129,6 +145,7 @@ export function RequestForm({
     setFieldErrors({})
     setSaveError(null)
     setSavedText(null)
+    setRecovered(false)
   }
 
   const save = useCallback(async () => {
@@ -143,7 +160,37 @@ export function RequestForm({
     setSaving(true)
     setSaveError(null)
     const draftId = draftIds.idFor(draftFingerprint([objectId, materialId, unitId, result.qtyInput]))
+    const done = (row: MaterialRequest, wasRecovered: boolean) => {
+      lostSave.clear()
+      haptic.success()
+      flashMainButtonSaved()
+      saveLastObject(wasRecovered ? row.object_id : objectId)
+      if (!wasRecovered) rememberLastEntry(profile.id, materialId, unitId, result.qtyInput)
+      setPrefilled(false)
+      setSavedText(
+        tr.saved(
+          formatQty(row.qty_input),
+          unitLabel({ unit: row.unit_input, variant: row.unit_variant }),
+          row.material_name ?? '',
+        ),
+      )
+      setRecovered(wasRecovered)
+      setMaterialId(null)
+      setUnitId(null)
+      setQty('')
+      setNote('')
+      setNeededBy(null)
+      setFieldErrors({})
+      draftIds.renew()
+      onSaved()
+    }
     try {
+      // Oldingi urinish javobsiz qolgan (vaqt tugadi) — avval o'sha so'rov saqlanganmi, tekshiriladi
+      const lost = await lostSave.check()
+      if (lost) {
+        done(lost, true)
+        return
+      }
       const row = await createRequest({
         id: draftId,
         companyId: profile.company_id,
@@ -154,28 +201,11 @@ export function RequestForm({
         neededBy,
         note,
       })
-      haptic.success()
-      flashMainButtonSaved()
-      saveLastObject(objectId)
-      rememberLastEntry(profile.id, materialId, unitId, result.qtyInput)
-      setPrefilled(false)
-      setSavedText(
-        tr.saved(
-          formatQty(row.qty_input),
-          unitLabel({ unit: row.unit_input, variant: row.unit_variant }),
-          row.material_name ?? '',
-        ),
-      )
-      setMaterialId(null)
-      setUnitId(null)
-      setQty('')
-      setNote('')
-      setNeededBy(null)
-      setFieldErrors({})
-      draftIds.renew()
-      onSaved()
+      done(row, false)
     } catch (err) {
       haptic.error()
+      // Javob kelmadi — keyingi urinishdan oldin shu id bo'yicha saqlangan so'rov qidiriladi
+      lostSave.noteError(err, draftId)
       // Shu id bilan avval boshqa so'rov saqlangan — keyingi urinish yangi id bilan
       if (errorCodeOf(err) === 'draft_conflict') draftIds.renew()
       setSaveError(errorText(err))
@@ -183,7 +213,7 @@ export function RequestForm({
       savingRef.current = false
       setSaving(false)
     }
-  }, [objectId, materialId, unitId, qty, draftIds, profile.company_id, profile.id, neededBy, note, onSaved])
+  }, [objectId, materialId, unitId, qty, draftIds, lostSave, profile.company_id, profile.id, neededBy, note, onSaved])
 
   const onMain = useCallback(() => void save(), [save])
   const onBack = useCallback(() => {
@@ -208,6 +238,7 @@ export function RequestForm({
       {savedText && (
         <SavedBanner>{savedText}</SavedBanner>
       )}
+      {savedText && recovered && <Notice tone="info">{t.tg.auto.recoveredSave}</Notice>}
       {step === 'object' ? (
         <ObjectChooser
           objects={objects}

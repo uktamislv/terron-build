@@ -8,7 +8,7 @@ import { errorCodeOf } from '@/data/errors'
 import { requestPhotoHash } from '@/data/functions'
 import { listMaterials } from '@/data/materialsRepo'
 import { listObjects } from '@/data/objectsRepo'
-import { checkPurchasePrice, createPurchase, listMyPurchases, type PriceCheck, type PurchaseReceiptQr } from '@/data/purchasesRepo'
+import { checkPurchasePrice, createPurchase, getPurchaseById, listMyPurchases, type PriceCheck, type PurchaseReceiptQr } from '@/data/purchasesRepo'
 import { receiptLookup, type ReceiptLookup } from '@/data/receiptRepo'
 import { listApprovedRequests, listApprovedRequestsAll } from '@/data/requestsRepo'
 import { createSupplier, findByTin, listSuppliers, supplierKey } from '@/data/suppliersRepo'
@@ -61,6 +61,7 @@ import { getWebApp, haptic } from '../telegram'
 import { SavedBanner } from '../ui'
 import { pinnedMaterialIds } from '../entry/useRankedMaterials'
 import { flashMainButtonSaved, useBackButton, useClosingConfirmation, useMainButton } from '../useTelegramButtons'
+import { useLostSave } from '../entry/useLostSave'
 
 const tm = t.tg.movement
 const tp = t.tg.purchase
@@ -151,7 +152,9 @@ function MaterialPurchase({
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [savedText, setSavedText] = useState<{ text: string; meta: string; receive: MovementPrefill | null } | null>(null)
+  // `recovered` — javobi kelmagan oldingi urinish aslida saqlangan ekan (qayta yozilmadi)
+  const [savedText, setSavedText] = useState<{ text: string; meta: string; receive: MovementPrefill | null; recovered?: boolean } | null>(null)
+  const lostSave = useLostSave((id: string) => getPurchaseById(id))
   // Xariddan keyin "Qabul qilish (kirim)" — faqat kirim qila oladigan rollarga
   const canReceive = profile ? tgNavForRole(profile.role).some((i) => i.key === 'movement') : false
   const navigate = useNavigate()
@@ -593,7 +596,40 @@ function MaterialPurchase({
           }
         : null
       const purchasedAt = receiptDate ?? chosenDate ?? null
+      const done = (row: Purchase, recovered: boolean, supplierId: string | null) => {
+        lostSave.clear()
+        haptic.success()
+        flashMainButtonSaved()
+        saveLastPurchaseObject(recovered ? row.object_id : objectId)
+        if (!recovered) rememberLastEntry(profile.id, materialId, unitId, result.qtyInput)
+        setRecent((list) => [row, ...list.filter((p) => p.id !== row.id)].slice(0, RECENT_LIMIT))
+        if (request) {
+          setApproved((a) => (a ? { ...a, rows: a.rows.filter((r) => r.id !== request.id) } : a))
+          setApprovedAll((list) => list?.filter((r) => r.id !== request.id) ?? list)
+        }
+        if (supplierId) rememberSupplier(supplierId)
+        setSavedText({
+          text: tp.saved(
+            formatQty(row.qty_input),
+            unitLabel({ unit: row.unit_input, variant: row.unit_variant }),
+            row.material_name ?? material?.name ?? '',
+          ),
+          meta: formatSum(row.total_amount),
+          receive: canReceive
+            ? { type: 'kirim', objectId: row.object_id, materialId: row.material_id, qtyBase: row.qty_base, purchaseId: row.id }
+            : null,
+          recovered,
+        })
+        onBalanceChange()
+        resetEntry()
+      }
       try {
+        // Oldingi urinish javobsiz qolgan (vaqt tugadi) — avval o'sha xarid saqlanganmi, tekshiriladi
+        const lost = await lostSave.check()
+        if (lost) {
+          done(lost, true, null)
+          return
+        }
         const supplierId = await resolveSupplier()
         const [receiptPhotoPath, geoFix] = await Promise.all([
           photo.resolvePath(profile.company_id, opts.withoutPhoto),
@@ -618,31 +654,11 @@ function MaterialPurchase({
         })
         // Chek rasmi xeshi — serverda, fonda (xato foydalanuvchiga ta'sir qilmaydi)
         if (receiptPhotoPath) void requestPhotoHash('purchases', row.id)
-        haptic.success()
-        flashMainButtonSaved()
-        saveLastPurchaseObject(objectId)
-        rememberLastEntry(profile.id, materialId, unitId, result.qtyInput)
-        setRecent((list) => [row, ...list.filter((p) => p.id !== row.id)].slice(0, RECENT_LIMIT))
-        if (request) {
-          setApproved((a) => (a ? { ...a, rows: a.rows.filter((r) => r.id !== request.id) } : a))
-          setApprovedAll((list) => list?.filter((r) => r.id !== request.id) ?? list)
-        }
-        if (supplierId) rememberSupplier(supplierId)
-        setSavedText({
-          text: tp.saved(
-            formatQty(row.qty_input),
-            unitLabel({ unit: row.unit_input, variant: row.unit_variant }),
-            row.material_name ?? material?.name ?? '',
-          ),
-          meta: formatSum(row.total_amount),
-          receive: canReceive
-            ? { type: 'kirim', objectId: row.object_id, materialId: row.material_id, qtyBase: row.qty_base, purchaseId: row.id }
-            : null,
-        })
-        onBalanceChange()
-        resetEntry()
+        done(row, false, supplierId)
       } catch (err) {
         haptic.error()
+        // Javob kelmadi — keyingi urinishdan oldin shu id bo'yicha saqlangan xarid qidiriladi
+        lostSave.noteError(err, draftId)
         // Shu id bilan avval boshqa xarid saqlangan — keyingi urinish yangi id bilan
         if (errorCodeOf(err) === 'draft_conflict') draftIds.renew()
         // Rasm muammosi saqlashni to'xtatmasin: "Qayta urinish" yoki "Rasmsiz saqlash"
@@ -662,7 +678,7 @@ function MaterialPurchase({
     },
     // resetEntry — faqat setState va photo.reset (photo deps ichida)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onBalanceChange, profile, preparingPhoto, objectId, materialId, unitId, qty, sum, supplier, resolveSupplier, photo, draftIds, note, material, photoMissing, qtyBase, recent, settings.duplicateWindowMinutes, receipt, request, geo, entryDate, isAdmin, canReceive],
+    [onBalanceChange, lostSave, profile, preparingPhoto, objectId, materialId, unitId, qty, sum, supplier, resolveSupplier, photo, draftIds, note, material, photoMissing, qtyBase, recent, settings.duplicateWindowMinutes, receipt, request, geo, entryDate, isAdmin, canReceive],
   )
 
   const onMainButton = useCallback(() => {
@@ -770,6 +786,7 @@ function MaterialPurchase({
           {savedText.text}
         </SavedBanner>
       )}
+      {savedText?.recovered && <Notice tone="info">{ta.recoveredSave}</Notice>}
 
       {loadError && <RetryNotice message={loadError} onRetry={() => setReloadKey((k) => k + 1)} />}
       {!loadError && (!objects || !materials) && <SkeletonRows rows={3} />}

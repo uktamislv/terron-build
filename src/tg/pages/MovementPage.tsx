@@ -6,7 +6,7 @@ import { colors } from '@/components/ui/tokens'
 import { errorCodeOf } from '@/data/errors'
 import { isBaseUnit, listMaterials } from '@/data/materialsRepo'
 import { requestPhotoHash } from '@/data/functions'
-import { createMovement, listMyMovements } from '@/data/movementsRepo'
+import { createMovement, getMovementById, listMyMovements } from '@/data/movementsRepo'
 import { listObjects } from '@/data/objectsRepo'
 import { listMyOpenPurchases, listOpenPurchases } from '@/data/openPurchasesRepo'
 import { getStock } from '@/data/stockRepo'
@@ -41,6 +41,7 @@ import { useGeoCapture } from '../entry/useGeoCapture'
 import { usePhotoDraft } from '../entry/usePhotoDraft'
 import { draftFingerprint, useDraftId } from '../entry/useDraftId'
 import { useDiscardGuard } from '../entry/useDiscardGuard'
+import { useLostSave } from '../entry/useLostSave'
 import { scrollToPhotoField } from '../entry/scrollToField'
 import { IncomingTransfers } from '../movement/IncomingTransfers'
 import { EntryTypeSwitch } from '../movement/EntryTypeSwitch'
@@ -126,7 +127,9 @@ export function MovementPage() {
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [savedText, setSavedText] = useState<{ text: string; meta: string } | null>(null)
+  // `recovered` — javobi kelmagan oldingi urinish aslida saqlangan ekan (qayta yozilmadi)
+  const [savedText, setSavedText] = useState<{ text: string; meta: string; recovered?: boolean } | null>(null)
+  const lostSave = useLostSave((id: string) => getMovementById(id))
   // Kelayotgan o'tkazmalar ro'yxati ochiq — forma yashiriladi
   const [incomingOpen, setIncomingOpen] = useState(false)
   // Batch 12 (C): o'zimning oxirgi yozuvlarim — takroriy yozuvni saqlashdan oldin aniqlash uchun
@@ -248,7 +251,7 @@ export function MovementPage() {
   // Bog'langan xarid (faqat kirim): shu obyekt va materialdagi ochiq xaridlar.
   // Taklif qilinadi, lekin bog'lash faqat foydalanuvchi tanlovi bilan (kalit bo'yicha eslab qolinadi).
   const linkKey = type === 'kirim' && objectId && materialId ? `${objectId}:${materialId}` : null
-  const [openPurchases, setOpenPurchases] = useState<{ key: string; rows: OpenPurchase[] } | null>(null)
+  const [openPurchases, setOpenPurchases] = useState<{ key: string; rows: OpenPurchase[]; failed?: boolean } | null>(null)
   const [linkChoice, setLinkChoice] = useState<{ key: string; id: string | null } | null>(() =>
     prefill?.type === 'kirim' && prefill.purchaseId
       ? { key: `${prefill.objectId}:${prefill.materialId}`, id: prefill.purchaseId }
@@ -262,8 +265,8 @@ export function MovementPage() {
         if (alive) setOpenPurchases({ key: linkKey, rows })
       })
       .catch(() => {
-        // Bog'lash ixtiyoriy — xato bo'lsa bo'lim ko'rsatilmaydi
-        if (alive) setOpenPurchases({ key: linkKey, rows: [] })
+        // Bog'lash ixtiyoriy — xato bo'lsa bo'lim ko'rsatilmaydi (saqlash bog'lanmasdan, yoki oldindan berilgan xarid bilan)
+        if (alive) setOpenPurchases({ key: linkKey, rows: [], failed: true })
       })
     return () => {
       alive = false
@@ -277,11 +280,17 @@ export function MovementPage() {
         : [],
     [openPurchases, linkKey],
   )
+  // Ro'yxat shu kalit uchun yuklandimi (xato bilan bo'lsa ham)
+  const openLoaded = linkKey !== null && openPurchases !== null && openPurchases.key === linkKey
+  const openFailed = openLoaded && openPurchases?.failed === true
   // Batch 12 (A): bittagina ochiq xarid — oldindan tanlangan ("Bog'lamaslik" bilan bir bosishda
   // olib tashlanadi); bir nechta — foydalanuvchi tanlaydi. Oldindan berilgan xarid ("Qabul kutilmoqda",
-  // xariddan keyin) — faqat ochiq xaridlar ro'yxatida bo'lsa
+  // xariddan keyin) — ro'yxat hali yuklanmagan yoki yuklab bo'lmagan bo'lsa to'g'ridan-to'g'ri yuboriladi
+  // (server trigger'i obyekt va material mosligini tekshiradi); yuklangan bo'lsa — faqat ro'yxatda bo'lsa
   const chosen =
-    linkChoice !== null && linkChoice.key === linkKey && (linkChoice.id === null || openRows.some((r) => r.id === linkChoice.id))
+    linkChoice !== null &&
+    linkChoice.key === linkKey &&
+    (linkChoice.id === null || !openLoaded || openFailed || openRows.some((r) => r.id === linkChoice.id))
       ? linkChoice
       : null
   const autoLinked = chosen === null && openRows.length === 1
@@ -315,6 +324,11 @@ export function MovementPage() {
   // Chiqimdan keyingi qoldiq manfiy bo'ladimi (qoldiq ma'lum bo'lsa) — saqlashdan oldin tasdiq
   const afterChiqim = type === 'chiqim' && qtyBase !== null && currentStock !== null ? stockAfter(currentStock, 'chiqim', qtyBase) : null
   const wouldGoNegative = afterChiqim !== null && isNegative(afterChiqim)
+  // Saqlashdan oldin kutiladi (MainButton — jarayon holatida): kirimda — ochiq xaridlar ro'yxati (bog'lash
+  // tushib qolmasin), chiqimda — qoldiq (manfiy qoldiq tasdig'i o'tkazib yuborilmasin). Xato bo'lsa — kutilmaydi.
+  const waitingData =
+    step === 'details' &&
+    ((type === 'kirim' && linkKey !== null && !openLoaded) || (type === 'chiqim' && stockKey !== null && !stockLoaded))
 
   // Obyektdagi ochiq (qabul qilinmagan) xaridlar: banner, material plitkasidagi belgi, chiqimdagi izoh
   const openHere = useMemo(() => myOpen.filter((r) => r.object_id === objectId), [myOpen, objectId])
@@ -373,6 +387,9 @@ export function MovementPage() {
     setObjectId(id)
     setPickingObject(false)
     setStock(null)
+    // Boshqa obyekt — oldingi obyekt uchun berilgan manfiy qoldiq va takroriy yozuv tasdiqlari amal qilmaydi
+    clearNegative()
+    setDuplicate(false)
     setFieldErrors((e) => ({ ...e, object: undefined }))
   }
 
@@ -430,6 +447,9 @@ export function MovementPage() {
         scrollToPhotoField()
         return
       }
+      // Ochiq xaridlar (kirim) / qoldiq (chiqim) hali yuklanmagan — tugma jarayon holatida, bosish e'tiborsiz
+      // (maydon xatolari yuqorida baribir ko'rsatiladi)
+      if (waitingData) return
       // Chiqimdan keyin qoldiq manfiy — ikkinchi bosish ("Baribir chiqim") bilan
       if (wouldGoNegative && !opts.confirmNegative && !negativeOk) {
         setNegativeAsk(true)
@@ -469,7 +489,34 @@ export function MovementPage() {
       setSaving(true)
       setSaveError(null)
       const purchaseId = type === 'kirim' ? linkedPurchaseId : null
+      const done = (row: Movement, recovered: boolean) => {
+        lostSave.clear()
+        haptic.success()
+        flashMainButtonSaved()
+        saveLastObject(recovered ? row.object_id : objectId)
+        if (!recovered) rememberLastEntry(profile.id, materialId, unitId, result.qtyInput)
+        setRecent((list) => [row, ...list.filter((m) => m.id !== row.id)].slice(0, RECENT_LIMIT))
+        // Kirim xaridni qabul qilgan bo'lishi mumkin — "Qabul kutilmoqda" yangilanadi
+        if (row.type === 'kirim') setMyOpenKey((k) => k + 1)
+        setSavedText({
+          text: tm.saved(
+            t.movements.types[row.type === 'chiqim' ? 'chiqim' : 'kirim'],
+            formatQty(row.qty_input),
+            unitLabel({ unit: row.unit_input, variant: row.unit_variant }),
+            row.material_name ?? material?.name ?? '',
+          ),
+          meta: row.object_name ?? object?.name ?? '',
+          recovered,
+        })
+        resetEntry()
+      }
       try {
+        // Oldingi urinish javobsiz qolgan (vaqt tugadi) — avval o'sha yozuv saqlanganmi, tekshiriladi
+        const lost = await lostSave.check()
+        if (lost) {
+          done(lost, true)
+          return
+        }
         const [photoPath, geoFix] = await Promise.all([photo.resolvePath(profile.company_id, opts.withoutPhoto), geo.get()])
         const row = await createMovement({
           id: draftId,
@@ -488,25 +535,11 @@ export function MovementPage() {
         })
         // Rasm xeshi — serverda, fonda (xato foydalanuvchiga ta'sir qilmaydi)
         if (photoPath) void requestPhotoHash('movements', row.id)
-        haptic.success()
-        flashMainButtonSaved()
-        saveLastObject(objectId)
-        rememberLastEntry(profile.id, materialId, unitId, result.qtyInput)
-        setRecent((list) => [row, ...list.filter((m) => m.id !== row.id)].slice(0, RECENT_LIMIT))
-        // Kirim xaridni qabul qilgan bo'lishi mumkin — "Qabul kutilmoqda" yangilanadi
-        if (row.type === 'kirim') setMyOpenKey((k) => k + 1)
-        setSavedText({
-          text: tm.saved(
-            t.movements.types[row.type === 'chiqim' ? 'chiqim' : 'kirim'],
-            formatQty(row.qty_input),
-            unitLabel({ unit: row.unit_input, variant: row.unit_variant }),
-            row.material_name ?? material?.name ?? '',
-          ),
-          meta: row.object_name ?? object?.name ?? '',
-        })
-        resetEntry()
+        done(row, false)
       } catch (err) {
         haptic.error()
+        // Javob kelmadi — keyingi urinishdan oldin shu id bo'yicha saqlangan yozuv qidiriladi
+        lostSave.noteError(err, draftId)
         // Shu id bilan avval boshqa yozuv saqlangan — keyingi urinish yangi id bilan
         if (errorCodeOf(err) === 'draft_conflict') draftIds.renew()
         // Rasm muammosi saqlashni to'xtatmasin: "Qayta urinish" yoki "Rasmsiz saqlash"
@@ -518,7 +551,7 @@ export function MovementPage() {
     },
     // resetEntry — faqat setState va photo.reset (photo deps ichida)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profile, preparingPhoto, type, objectId, materialId, unitId, qty, photo, linkedPurchaseId, draftIds, note, material, object, isAdmin, photoMissing, qtyBase, recent, settings.duplicateWindowMinutes, geo, entryDate, wouldGoNegative, negativeOk],
+    [profile, preparingPhoto, waitingData, lostSave, type, objectId, materialId, unitId, qty, photo, linkedPurchaseId, draftIds, note, material, object, isAdmin, photoMissing, qtyBase, recent, settings.duplicateWindowMinutes, geo, entryDate, wouldGoNegative, negativeOk],
   )
 
   const onMainButton = useCallback(() => {
@@ -534,18 +567,31 @@ export function MovementPage() {
     void save({ withoutPhoto: true })
   }
 
+  // Material tafsilotlaridan chiqish ("Orqaga" / "O'zgartirish"): kiritilgan miqdor, izoh va rasm ham
+  // tozalanadi — aks holda ko'rinmaydigan qoralama "o'zgartirilgan" bo'lib qolardi (chiqish tasdig'i)
+  const resetPhoto = photo.reset
+  const leaveDetails = useCallback(() => {
+    setMaterialId(null)
+    setQty('')
+    setNote('')
+    resetPhoto()
+    setDuplicate(false)
+    setNegativeAsk(false)
+    setNegativeOk(false)
+    setFieldErrors({})
+    setSaveError(null)
+    clearPhotoError()
+  }, [resetPhoto, clearPhotoError])
+
   const onBack = useCallback(() => {
     if (step === 'details') {
-      setMaterialId(null)
-      setFieldErrors({})
-      setSaveError(null)
-      clearPhotoError()
+      leaveDetails()
     } else if (step === 'object') {
       setPickingObject(false)
     } else if (step === 'material') {
       setPickingObject(true)
     }
-  }, [step, clearPhotoError])
+  }, [step, leaveDetails])
   const canGoBack = step === 'details' || (step === 'object' && Boolean(objectId)) || (step === 'material' && manyObjects)
 
   useBackButton(canGoBack && !incomingOpen ? onBack : null)
@@ -554,7 +600,8 @@ export function MovementPage() {
     step === 'details' && !incomingOpen ? (negativeAsk ? saveNegative : duplicate ? saveDuplicate : onMainButton) : null,
     // Rasm majburiy, lekin tanlanmagan — tugma faol: bosilsa rasm maydoniga aylantiriladi (save)
     preparingPhoto,
-    saving,
+    // Saqlanmoqda yoki ochiq xaridlar / qoldiq hali yuklanmoqda
+    saving || waitingData,
     // Tur rangi: kirim — yashil, chiqim — ko'k (almashtirgich bilan bir xil)
     negativeAsk ? colors.danger : type === 'kirim' ? colors.ok : colors.brand,
   )
@@ -582,6 +629,7 @@ export function MovementPage() {
           <EntryTypeSwitch value={type} onChange={chooseType} />
 
           {savedText && <SavedBanner meta={savedText.meta}>{savedText.text}</SavedBanner>}
+          {savedText?.recovered && <Notice tone="info">{ta.recoveredSave}</Notice>}
 
           {type === 'kirim' && step !== 'details' && objects && materials && (
             <PendingReceipts rows={manyObjects ? myOpen : openHere} showObject={manyObjects} onPick={applyPending} />
@@ -704,7 +752,7 @@ export function MovementPage() {
                     setFieldErrors((er) => ({ ...er, unit: undefined }))
                   }}
                   onNote={setNote}
-                  onChangeMaterial={() => setMaterialId(null)}
+                  onChangeMaterial={leaveDetails}
                   onSelectLinked={selectLinked}
                   onPickPhoto={(f) => void photo.pick(f)}
                   onRemovePhoto={photo.remove}

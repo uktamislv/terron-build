@@ -1,4 +1,5 @@
 import { toRepoError } from './errors'
+import { fetchAll } from './fetchAll'
 import { softDeleteById, updateById } from './rowUpdate'
 import { scopeCompany } from './companyScope'
 import { getSupabase } from './supabaseClient'
@@ -85,13 +86,22 @@ function cleanWaste(waste: string | undefined): string {
   return value ? value : '0'
 }
 
-/** O'chirilmagan materiallar — birliklari va muqobil nomlari bilan bitta so'rovda. */
+/**
+ * O'chirilmagan materiallar — birliklari va muqobil nomlari bilan (embed). Server bitta javobda ko'pi bilan
+ * 1000 qator beradi — 1000 tadan bo'lib (`range`) hammasi yuklanadi; tartib barqaror (nom, id).
+ */
 export async function listMaterials(): Promise<Material[]> {
-  const { data, error } = await scopeCompany(
-    getSupabase().from('materials').select(MATERIAL_SELECT).is('deleted_at', null).is('units.deleted_at', null).is('aliases.deleted_at', null),
-  ).order('name')
-  if (error) throw toRepoError(error, MATERIAL_ERRORS)
-  return ((data ?? []) as unknown as RawMaterial[]).map(normalize)
+  const rows = await fetchAll<RawMaterial>(async (req) => {
+    const { data, error } = await scopeCompany(
+      getSupabase().from('materials').select(MATERIAL_SELECT).is('deleted_at', null).is('units.deleted_at', null).is('aliases.deleted_at', null),
+    )
+      .order('name')
+      .order('id')
+      .range(req.from, req.to)
+    if (error) throw toRepoError(error, MATERIAL_ERRORS)
+    return { rows: (data ?? []) as unknown as RawMaterial[], total: null }
+  })
+  return rows.map(normalize)
 }
 
 export async function getMaterial(id: string): Promise<Material> {

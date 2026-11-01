@@ -44,7 +44,7 @@ vi.mock('@/data/materialsRepo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/data/materialsRepo')>()),
   listMaterials: vi.fn(),
 }))
-vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []) }))
+vi.mock('@/data/movementsRepo', () => ({ createMovement: vi.fn(), listMyMovements: vi.fn(async () => []), listMyMovementsSince: vi.fn(async () => []) }))
 vi.mock('@/data/functions', () => ({ requestPhotoHash: vi.fn(async () => null), invokeFunction: vi.fn() }))
 vi.mock('@/data/companiesRepo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/data/companiesRepo')>()),

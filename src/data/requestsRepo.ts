@@ -1,4 +1,4 @@
-import { decEq, ensureSameDraft } from './draftConflict'
+import { decEq, ensureSameDraft, sameOptional } from './draftConflict'
 import { isPkeyConflict, toRepoError } from './errors'
 import { chunkOpts, fetchAll, type ChunkOpts } from './fetchAll'
 import { updateById } from './rowUpdate'
@@ -98,13 +98,15 @@ export async function createRequest(input: NewRequest): Promise<MaterialRequest>
     if (isPkeyConflict(error, 'material_requests_pkey')) {
       const existing = await getRequestById(input.id).catch(() => null)
       if (existing) {
-        // Boshqa so'rov (obyekt, material, birlik yoki miqdor farq qiladi) — `draft_conflict`
+        // Boshqa so'rov (obyekt, material, birlik, miqdor, kerakli sana yoki izoh farq qiladi) — `draft_conflict`
         return ensureSameDraft(
           existing,
           existing.object_id === input.objectId &&
             existing.material_id === input.materialId &&
             existing.unit_id === input.unitId &&
-            decEq(existing.qty_input, input.qtyInput),
+            decEq(existing.qty_input, input.qtyInput) &&
+            sameOptional(existing.needed_by, input.neededBy) &&
+            sameOptional(existing.note, clean(input.note)),
         )
       }
     }

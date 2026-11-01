@@ -1,7 +1,7 @@
-import { Fragment, useCallback, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
-import { BellRing, Bug, CircleHelp, KeyRound, LogOut, Menu, X } from 'lucide-react'
-import { useActiveCompany } from '@/auth/activeCompany'
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { NavLink, Outlet, useLocation, useSearchParams } from 'react-router'
+import { BellRing, Bug, Building2, Check, CircleHelp, KeyRound, LogOut, Menu, RotateCw, X } from 'lucide-react'
+import { useActiveCompany, type ActiveCompanyState } from '@/auth/activeCompany'
 import { ActiveCompanyProvider } from '@/auth/ActiveCompanyProvider'
 import { useAuth } from '@/auth/authContext'
 import { ChangePasswordForm } from '@/auth/ChangePasswordForm'
@@ -11,6 +11,7 @@ import { BrandMark, cx, IconButton, Modal, useOverlay, Wordmark } from '@/compon
 import { t } from '@/i18n'
 import { webNavForRole } from './nav'
 import { webNavIcons } from './navIcons'
+import { stripCompanyScopedParams } from './urlFilters'
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -21,6 +22,12 @@ function initials(name: string): string {
 function DrawerBehaviour({ target, onClose }: { target: RefObject<HTMLElement | null>; onClose: () => void }) {
   useOverlay(target, onClose)
   return null
+}
+
+/** Faol firma nomi (ro'yxatda hali yo'q bo'lsa — "yuklanmoqda…"). */
+function activeCompanyName(active: ActiveCompanyState): string {
+  const c = active.companies.find((x) => x.id === active.companyId)
+  return c ? c.name : t.companies.unknownCompany
 }
 
 /** super_admin: faol firma tanlagichi (yon menyudagi foydalanuvchi bloki). Boshqa rollarga ko'rinmaydi. */
@@ -52,10 +59,147 @@ function CompanySwitcher() {
   )
 }
 
-/** Sahifalar faol firma almashganda qaytadan yuklanadi (har sahifa o'z ro'yxatini qayta so'raydi). */
+/** Ochiq popover: Esc, fokus tuzog'i (sahifa aylanishi bloklanmaydi). */
+function PopoverBehaviour({ target, onClose }: { target: RefObject<HTMLElement | null>; onClose: () => void }) {
+  useOverlay(target, onClose, { lockScroll: false })
+  return null
+}
+
+/**
+ * super_admin, 1024–1279 px (faqat belgilar menyusi): firma tanlagichi — belgi tugma + ro'yxat (popover).
+ * Boshqa kengliklarda yashirin (keng menyuda va varaqda oddiy tanlagich bor).
+ */
+function CompactCompanySwitcher() {
+  const active = useActiveCompany()
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const menu = useRef<HTMLDivElement>(null)
+  const menuId = useId()
+  if (!active?.canSwitch || active.companies.length === 0) return null
+  const name = activeCompanyName(active)
+  return (
+    <div className="relative hidden justify-center pb-1 lg:flex xl:hidden">
+      <IconButton
+        label={t.companies.switcherOpen(name)}
+        variant="onDark"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        icon={<Building2 aria-hidden className="size-5" strokeWidth={1.75} />}
+        onClick={() => setOpen((o) => !o)}
+      />
+      {open && (
+        <>
+          <button type="button" tabIndex={-1} aria-label={t.common.close} className="fixed inset-0 z-40 cursor-default" onClick={close} />
+          <div
+            ref={menu}
+            id={menuId}
+            role="menu"
+            aria-label={t.companies.switcher}
+            className="absolute bottom-0 left-full z-50 ml-3 flex max-h-[60vh] w-64 flex-col gap-0.5 overflow-y-auto rounded-xl border border-line bg-paper p-1 text-ink shadow-float [&_:focus-visible]:outline-brand"
+          >
+            <p className="px-3 pt-2 pb-1 text-xs text-muted">{t.companies.switcher}</p>
+            {active.companies.map((c) => {
+              const selected = c.id === active.companyId
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    active.setCompanyId(c.id)
+                    close()
+                  }}
+                  className={cx(
+                    'flex min-h-11 items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-ice',
+                    selected && 'font-semibold text-brand',
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">{c.is_active ? c.name : `${c.name} (${t.companies.inactive})`}</span>
+                  {selected && <Check aria-hidden className="size-4 shrink-0" strokeWidth={2} />}
+                </button>
+              )
+            })}
+          </div>
+          <PopoverBehaviour target={menu} onClose={close} />
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * super_admin: kontent tepasida faol firma nomi — har qanday ekran kengligida (yon menyu yig'ilgan yoki
+ * yopiq bo'lsa ham). Ro'yxatni yuklash xatosi — shu yerda, qayta urinish tugmasi bilan.
+ */
+function ActiveCompanyBar() {
+  const active = useActiveCompany()
+  const { profile } = useAuth()
+  if (!active?.canSwitch) return null
+  const own = active.companyId === profile?.company_id
+  const name = activeCompanyName(active)
+  return (
+    <div
+      data-testid="active-company-bar"
+      className={cx(
+        'mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 text-sm print:hidden',
+        own ? 'border-line bg-paper text-ink' : 'border-warn/30 bg-warn-bg text-warn',
+      )}
+    >
+      <Building2 aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
+      <p className="min-w-0 flex-1 truncate">
+        {own ? (
+          <>
+            {t.companies.activeLabel}: <span className="font-semibold">{name}</span>
+            <span className="text-muted"> ({t.companies.ownCompany})</span>
+          </>
+        ) : (
+          <span className="font-semibold">{t.companies.otherCompany(name)}</span>
+        )}
+      </p>
+      {active.companiesError && (
+        <span role="alert" className="flex items-center gap-2 text-danger">
+          {t.companies.listError}
+          <button
+            type="button"
+            onClick={active.reloadCompanies}
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium text-brand hover:bg-ice"
+          >
+            <RotateCw aria-hidden className="size-4" strokeWidth={1.75} />
+            {t.common.retry}
+          </button>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Sahifalar faol firma almashganda qaytadan yuklanadi (har sahifa o'z ro'yxatini qayta so'raydi).
+ * Foydalanuvchi firmani almashtirganda URL'dagi firmaga bog'liq id filtrlari (obyekt, material, yozuv…) avval
+ * olib tashlanadi — yangi firma sahifasi eski firmaning id'lari bilan ochilmasin. Yuklanishdagi o'zgarish
+ * (saqlangan firma ro'yxatda yo'q → o'z firmasi) havola parametrlarini o'chirmaydi.
+ */
 function CompanyKeyed({ children }: { children: ReactNode }) {
   const active = useActiveCompany()
-  return <Fragment key={active?.companyId ?? ''}>{children}</Fragment>
+  const companyId = active?.companyId ?? ''
+  const switchCount = active?.switchCount ?? 0
+  const [params, setParams] = useSearchParams()
+  const [keyed, setKeyed] = useState({ companyId, switchCount })
+  const stale = keyed.companyId !== companyId
+  // Firma foydalanuvchi tanlovi bilan almashdi (setCompanyId). Yuklanishda saqlangan id hal bo'lishi yoki
+  // o'z firmasiga qaytishi — chuqur havola (?object=…) parametrlari saqlanadi, faqat kontent qayta o'rnatiladi
+  const userSwitch = switchCount !== keyed.switchCount
+  const strippedQuery = stale && userSwitch ? (stripCompanyScopedParams(params)?.toString() ?? null) : null
+  // Tozalanadigan narsa yo'q — darhol yangi kalit (render paytida holatni moslash). Firma o'zgarmagan
+  // tanlov ham qayd etiladi — keyingi yuklanish o'zgarishi "foydalanuvchi tanlovi" deb olinmasin
+  if ((stale && strippedQuery === null) || (!stale && userSwitch)) setKeyed({ companyId, switchCount })
+  useEffect(() => {
+    if (strippedQuery !== null) setParams(new URLSearchParams(strippedQuery), { replace: true })
+  }, [strippedQuery, setParams])
+  if (stale) return null
+  return <Fragment key={keyed.companyId}>{children}</Fragment>
 }
 
 /**
@@ -157,6 +301,7 @@ function WebShell({ children }: { children?: ReactNode }) {
         {profile && (
           <div className="shrink-0 border-t border-white/10 p-3">
             <CompanySwitcher />
+            <CompactCompanySwitcher />
             <div className="flex items-center gap-3 px-1 py-2 lg:justify-center xl:justify-start">
               <span
                 aria-hidden
@@ -259,6 +404,7 @@ function WebShell({ children }: { children?: ReactNode }) {
           </NavLink>
         </header>
         <main className="w-full max-w-7xl flex-1 px-4 py-4 md:px-6 md:py-6 lg:px-8 lg:py-8 print:max-w-none print:p-0">
+          <ActiveCompanyBar />
           <CompanyKeyed>{children ?? <Outlet />}</CompanyKeyed>
         </main>
       </div>

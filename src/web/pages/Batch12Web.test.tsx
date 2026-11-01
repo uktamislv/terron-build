@@ -58,6 +58,7 @@ function withAuth(role: 'admin' | 'direktor', children: ReactNode) {
     profileError: null,
     notice: null,
     clearNotice: () => undefined,
+    showNotice: () => undefined,
     signOut: async () => undefined,
     reloadProfile: () => undefined,
     refreshSession: async () => undefined,

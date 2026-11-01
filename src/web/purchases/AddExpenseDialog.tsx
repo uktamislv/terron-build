@@ -38,7 +38,7 @@ interface Refs {
   recent: Expense[]
 }
 
-type Field = 'category' | 'amount' | 'date'
+type Field = 'category' | 'amount' | 'date' | 'payer'
 
 export function AddExpenseDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (e: Expense) => void }) {
   const { profile: me } = useAuth()
@@ -46,6 +46,8 @@ export function AddExpenseDialog({ onClose, onSaved }: { onClose: () => void; on
   const canPickSource = isAdmin || me?.role === 'buxgalter'
   // super_admin — faol firma (yon menyudagi tanlagich), boshqalar — o'z firmasi
   const companyId = useCompanyId()
+  // super_admin boshqa firmada: o'z profili shu firmada yo'q — "Men" to'lovchi bo'la olmaydi (tarkibiy FK)
+  const foreignCompany = Boolean(me && companyId && me.company_id !== companyId)
   const [refs, setRefs] = useState<Refs | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -125,6 +127,7 @@ export function AddExpenseDialog({ onClose, onSaved }: { onClose: () => void; on
     if (!parsed.ok) next.amount = parsed.error === 'required' ? te.errors.amountRequired : te.errors.amountInvalid
     const spentAt = date ? entryDateToIso(date, nowIso, isAdmin) : undefined
     if (spentAt === undefined) next.date = date ? t.tg.movement.errors.occurredAt : t.tg.date.errRequired
+    if (foreignCompany && !payerId) next.payer = te.payerRequired
     if (Object.keys(next).length > 0 || !parsed.ok || !category || spentAt === undefined) {
       setErrors(next)
       return
@@ -267,8 +270,17 @@ export function AddExpenseDialog({ onClose, onSaved }: { onClose: () => void; on
               }}
             />
             {isAdmin && (
-              <SelectField label={te.payer} hint={te.payerHint} value={payerId} onChange={setPayerId}>
-                <option value="">{te.payerMe}</option>
+              <SelectField
+                label={te.payer}
+                hint={te.payerHint}
+                value={payerId}
+                error={errors.payer ?? null}
+                onChange={(v) => {
+                  setPayerId(v)
+                  clear('payer')
+                }}
+              >
+                <option value="">{foreignCompany ? te.payerChoose : te.payerMe}</option>
                 {refs.payers
                   .filter((p) => p.id !== me?.id)
                   .map((p) => (

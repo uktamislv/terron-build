@@ -55,3 +55,16 @@ export function cellToDec(c: Cell | undefined): DecCell {
   const v = parseDec(s)
   return v === null ? { state: 'invalid' } : { state: 'ok', value: v }
 }
+
+/** "1.500", "150.000" — nuqta + aynan 3 raqam (bitta guruh), butun qism 1–999 (boshida 0 emas). */
+const DOT_THOUSANDS = /^[1-9]\d{0,2}\.\d{3}$/
+
+/**
+ * Smeta matn katagi kasr yoki minglik ekanini bilib bo'lmaydimi: faqat nuqta-minglikka o'xshash "1.500" /
+ * "150.000" (1,5 yoki 1 500?). RU/UZ smetalarda vergul — kasr ajratuvchi, shuning uchun "2,500" = 2,5 va
+ * "1,5", "1 500", "0,500" aniq. Excel'ning son kataklari aniq. Mini App miqdor maslahati
+ * (`units.thousandsAmbiguity` — vergul ham) bundan mustaqil.
+ */
+export function isAmbiguousNumberText(c: Cell | undefined): boolean {
+  return typeof c === 'string' && DOT_THOUSANDS.test(cellText(c))
+}

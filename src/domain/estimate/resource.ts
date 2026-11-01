@@ -6,7 +6,7 @@
 // materiallar, kabel, uskuna). Oxirida jami qatorlari ("Зарплата", "Строительные материалы", …).
 import { normalizeAlias } from '../aliases'
 import { abs, add, cmp, div, isNegative, isZero, mul, round, sub, type Dec } from '../decimal'
-import { cellText, cellToDec, type DecCell } from './cells'
+import { cellText, cellToDec, isAmbiguousNumberText, type DecCell } from './cells'
 import { detectHeaderRow, isColumnNumberingRow } from './header'
 import { autoMapColumns, compactHeader, subHeaderColumns } from './mapping'
 import type { Cell } from './types'
@@ -64,7 +64,12 @@ export interface WorkRow {
   section: string | null
 }
 
-export type ResourceSkipReason = 'section' | 'total' | 'empty' | 'header' | 'invalid'
+/**
+ * `ambiguous` — miqdor, norma yoki narx matn katakda "1.500" / "150.000" ko'rinishida (1,5 yoki 1 500?). Vergul —
+ * kasr ajratuvchi ("2,500" = 2,5), noaniq emas.
+ * Bunday qator taxmin bilan o'qilmaydi: foydalanuvchi faylni tuzatishi yoki oddiy importga o'tishi kerak.
+ */
+export type ResourceSkipReason = 'section' | 'total' | 'empty' | 'header' | 'invalid' | 'ambiguous'
 
 export interface ResourceTotals {
   labor: Dec | null
@@ -157,6 +162,7 @@ function resDec(c: Cell | undefined): DecCell {
   const v = sciToDec(c)
   return v === null ? d : { state: 'ok', value: v }
 }
+
 
 function decOf(d: DecCell): Dec | null {
   return d.state === 'ok' ? d.value : null
@@ -394,6 +400,8 @@ function hasNumber(row: Cell[]): boolean {
  * - A = "N.M" — resurs: miqdor "ПО ПРОЕКТУ" (bo'sh bo'lsa `perUnit × ish hajmi`, 6 xona);
  *   nom, birlik yoki miqdor yo'q / noto'g'ri, narx yoki summa noto'g'ri → `invalid`. Manfiy miqdor
  *   ruxsat ("…ИСКЛЮЧАЕТСЯ" — chegirma ishlari), agregatsiyada ayiriladi;
+ * - ish yoki resurs qatorida miqdor / norma / narx matn katakda noaniq ("1.500" — 1,5 yoki 1 500?) →
+ *   `ambiguous` (taxmin qilinmaydi; noaniq ish hajmidan resurs miqdori ham hisoblanmaydi);
  * - raqamsiz qator: jami yorlig'i ("Итого", "Зарплата", "НДС 12%", …), birligi "СУМ" yoki matnsiz
  *   faqat sonlar → `total`; faqat matn → `section` (keyingi ishlarning `section`i).
  * `totals`: jami qatorlari yorliqlaridan (summa ustuni); yorliq bo'lmasa — matnsiz "ustunlar
@@ -464,10 +472,17 @@ export function parseResourceEstimate(rows: Cell[][], layout: ResourceLayout): R
 
     if (no.type === 'work') {
       const q1 = resDec(row[col.qty])
+      const qRaw = q1.state === 'empty' && col.perUnit !== null ? row[col.perUnit] : row[col.qty]
       const qCell = q1.state === 'empty' && col.perUnit !== null ? resDec(row[col.perUnit]) : q1
       const qty = decOf(qCell)
       if (name === '') {
         skip('invalid')
+        continue
+      }
+      if (isAmbiguousNumberText(qRaw) || (price.state === 'ok' && isAmbiguousNumberText(at(row, col.price)))) {
+        // Ish hajmi noaniq — resurslar ham shu hajmdan hisoblanmasin
+        lastWork = { no: no.no, qty: null }
+        skip('ambiguous')
         continue
       }
       works.push({ rowNumber, no: no.no, code, name, unit, qty, section })
@@ -497,8 +512,16 @@ export function parseResourceEstimate(rows: Cell[][], layout: ResourceLayout): R
     }
 
     // resurs qatori
-    const perUnit = col.perUnit === null ? null : decOf(resDec(row[col.perUnit]))
     const qCell = resDec(row[col.qty])
+    if (
+      isAmbiguousNumberText(row[col.qty]) ||
+      (qCell.state === 'empty' && col.perUnit !== null && isAmbiguousNumberText(row[col.perUnit])) ||
+      (price.state === 'ok' && isAmbiguousNumberText(at(row, col.price)))
+    ) {
+      skip('ambiguous')
+      continue
+    }
+    const perUnit = col.perUnit === null ? null : decOf(resDec(row[col.perUnit]))
     let qty: Dec | null = decOf(qCell)
     if (qCell.state === 'empty' && perUnit !== null && lastWork !== null && lastWork.no === no.workNo && lastWork.qty !== null) {
       qty = round(mul(perUnit, lastWork.qty), QTY_SCALE)
