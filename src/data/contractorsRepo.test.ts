@@ -15,6 +15,7 @@ import {
 import { setCompanyScope } from './companyScope'
 import { toRepoError } from './errors'
 import { normalizeSummary } from './reportsRepo'
+import { errorText } from '@/i18n/errorText'
 
 type Call = [string, ...unknown[]]
 
@@ -154,7 +155,7 @@ describe('contractorsRepo — ish qabuli', () => {
 })
 
 describe('contractorsRepo — to‘lov', () => {
-  it('kelishuv berilsa — object_id yuborilmaydi; to‘lovchi va pul manbai; izoh qirqiladi', async () => {
+  it('kelishuv berilsa ham object_id (kelishuv obyekti) yuboriladi; to‘lovchi va pul manbai; izoh qirqiladi', async () => {
     fake.people.push({ id: 'p1', full_name: 'Ali', role: 'prorab' })
     fake.results.push({ data: rawPayment, error: null })
     const p = await createContractorPayment({
@@ -169,8 +170,7 @@ describe('contractorsRepo — to‘lov', () => {
       note: ' avans ',
     })
     const row = arg('insert') as Record<string, unknown>
-    expect(row).toMatchObject({ id: 'u1', contractor_id: 'ct1', agreement_id: 'ag1', amount: '500000', payer_id: 'p1', payment_source: 'firma', note: 'avans' })
-    expect(row).not.toHaveProperty('object_id')
+    expect(row).toMatchObject({ id: 'u1', contractor_id: 'ct1', agreement_id: 'ag1', object_id: 'o1', amount: '500000', payer_id: 'p1', payment_source: 'firma', note: 'avans' })
     expect(row).not.toHaveProperty('receipt_photo_sha256')
     expect(p).toMatchObject({ contractor_name: 'Karim aka', payer_name: 'Ali', work_name: 'G‘isht terish' })
   })
@@ -181,15 +181,40 @@ describe('contractorsRepo — to‘lov', () => {
     expect(arg('insert')).toMatchObject({ agreement_id: null, object_id: 'o1' })
     const dup = { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "contractor_payments_pkey"' } }
     fake.results.push(dup, { data: rawPayment, error: null })
-    expect((await createContractorPayment({ id: 'u1', companyId: 'c', contractorId: 'ct1', agreementId: 'ag1', amount: '500000.00' })).id).toBe('u1')
+    expect((await createContractorPayment({ id: 'u1', companyId: 'c', contractorId: 'ct1', agreementId: 'ag1', objectId: 'o1', amount: '500000.00' })).id).toBe('u1')
     fake.results.push(dup, { data: rawPayment, error: null })
-    await expect(createContractorPayment({ id: 'u1', companyId: 'c', contractorId: 'ct1', agreementId: 'ag1', amount: '600000' })).rejects.toMatchObject({
+    await expect(
+      createContractorPayment({ id: 'u1', companyId: 'c', contractorId: 'ct1', agreementId: 'ag1', objectId: 'o1', amount: '600000' }),
+    ).rejects.toMatchObject({ code: 'draft_conflict' })
+    // Kelishuvsiz — boshqa obyekt: boshqa yozuv
+    fake.results.push(dup, { data: { ...rawPayment, agreement_id: null, agreement: null }, error: null })
+    await expect(createContractorPayment({ id: 'u1', companyId: 'c', contractorId: 'ct1', objectId: 'o2', amount: '500000' })).rejects.toMatchObject({
       code: 'draft_conflict',
     })
   })
 
+  it('o‘tgan sana: javobi yo‘qolgan saqlash aynan o‘sha vaqt bilan qayta — saqlangan qator (ikkinchi yozuv yo‘q); boshqa vaqt — draft_conflict', async () => {
+    const dup = { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "contractor_payments_pkey"' } }
+    const base = { id: 'u1', companyId: 'c', contractorId: 'ct1', agreementId: 'ag1', objectId: 'o1', amount: '500000' }
+    fake.results.push(dup, { data: rawPayment, error: null })
+    expect((await createContractorPayment({ ...base, paidAt: '2026-11-05T06:00:00.000Z' })).id).toBe('u1')
+    fake.results.push(dup, { data: rawPayment, error: null })
+    await expect(createContractorPayment({ ...base, paidAt: '2026-11-05T06:00:07.000Z' })).rejects.toMatchObject({ code: 'draft_conflict' })
+  })
+
   it('to‘lovchi rolga mos emas — contractor_payer_invalid', () => {
     expect(toRepoError({ code: '23514', message: 'x', hint: 'contractor_payer_invalid' }).code).toBe('contractor_payer_invalid')
+  })
+
+  it('ustaning shu obyektda kelishuvi yo‘q — contractor_not_on_object (o‘zbekcha matn)', async () => {
+    const err = toRepoError({ code: '23514', message: 'x', hint: 'contractor_not_on_object' })
+    expect(err.code).toBe('contractor_not_on_object')
+    expect(errorText(err)).toBe('Bu ustaning shu obyektda kelishuvi yo‘q.')
+    expect(errorText(toRepoError({ code: '23502', message: 'x', hint: 'contractor_object_required' }))).toBe('To‘lov uchun obyektni tanlang.')
+    fake.results.push({ data: null, error: { code: '23514', message: 'x', hint: 'contractor_not_on_object' } })
+    await expect(createContractorPayment({ id: 'u3', companyId: 'c', contractorId: 'ct1', objectId: 'o9', amount: '1000' })).rejects.toMatchObject({
+      code: 'contractor_not_on_object',
+    })
   })
 })
 
@@ -231,9 +256,9 @@ describe('contractorsRepo — ustalar, kelishuvlar, balans, sozlama', () => {
   })
 
   it('listContractorBalances — null summalar 0 ga', async () => {
-    fake.results.push({ data: [{ company_id: 'c', contractor_id: 'ct1', object_id: null, accepted_total: null, paid_total: '100.00', balance: null }], error: null })
+    fake.results.push({ data: [{ company_id: 'c', contractor_id: 'ct1', object_id: 'o1', accepted_total: null, paid_total: '100.00', balance: null }], error: null })
     expect(await listContractorBalances()).toEqual([
-      expect.objectContaining({ object_id: null, accepted_total: '0', paid_total: '100.00', balance: '0' }),
+      expect.objectContaining({ object_id: 'o1', accepted_total: '0', paid_total: '100.00', balance: '0' }),
     ])
   })
 

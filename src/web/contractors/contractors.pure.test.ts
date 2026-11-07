@@ -112,4 +112,37 @@ describe('ogohlantirishlar — ustalar turlari', () => {
     )
     expect(contractorAlertHref({ type: 'narx_ogishi', details: { contractor_id: CT_KARIM } })).toBeNull()
   })
+
+  it('kelishuv o‘zgartirildi (table = contractor_agreements): usta · ish · obyekt; narx va reja o‘zgarishi; havola', () => {
+    const d = {
+      table: 'contractor_agreements',
+      record_id: 'ag1',
+      contractor_id: CT_KARIM,
+      contractor_name: 'Karim aka',
+      object_id: '77777777-7777-4777-8777-777777777777',
+      object_name: 'Obyekt A',
+      work_name: 'G‘isht terish',
+      unit: 'm³',
+      changed: ['rate', 'planned_qty'],
+      before: { rate: '85000.00', planned_qty: '100.000000' },
+      after: { rate: '90000.00', planned_qty: '120.000000' },
+      actor_name: 'Admin',
+    }
+    const text = norm(alertDetailText(alert('yozuv_ozgartirildi', d)))
+    expect(text).toContain(norm(tc.alertLine('Karim aka', 'G‘isht terish', 'Obyekt A')))
+    expect(text).toContain(t.alertsPage.details.deletedKinds.contractor_agreements)
+    expect(text).toContain(norm(`${formatSum('85000')} → ${formatSum('90000')}`))
+    expect(text).toContain(t.alertsPage.details.changeFields.planned_qty)
+    expect(text).toContain('100 m³ → 120 m³')
+    expect(text).toContain('(Admin)')
+    expect(contractorAlertHref(alert('yozuv_ozgartirildi', d))).toBe(`/contractors?contractor=${CT_KARIM}&object=77777777-7777-4777-8777-777777777777`)
+    // Tekis old_/new_ kalitlari ham
+    const flat = norm(
+      alertDetailText(
+        alert('yozuv_ozgartirildi', { table: 'contractor_agreements', contractor_name: 'Karim aka', work_name: 'G‘isht terish', unit: 'm³', old_rate: '85000', new_rate: '90000', old_planned_qty: '100', new_planned_qty: '100' }),
+      ),
+    )
+    expect(flat).toContain(norm(`${formatSum('85000')} → ${formatSum('90000')}`))
+    expect(flat).not.toContain(t.alertsPage.details.changeFields.planned_qty)
+  })
 })

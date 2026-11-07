@@ -272,6 +272,83 @@ describe('/tg/contractor-pay — "Ustaga pul"', () => {
   })
 })
 
+describe('/tg/contractor-pay — obyekt majburiy, faqat shu obyektda kelishuvi bor ustalar', () => {
+  it('obyekt tanlovi: ro‘yxatda faqat shu obyekt ustalari; to‘lov shu obyektga', async () => {
+    vi.mocked(contractorsRepo.listAgreements).mockResolvedValue([
+      makeAgreement(AG_GISHT, CT_KARIM, 'o-a', { contractor_name: 'Karim aka' }),
+      makeAgreement(AG_SUVOQ, CT_BRIGADA, 'o-b', { work_name: 'Suvoq', object_name: 'Obyekt B' }),
+    ])
+    open('/tg/contractor-pay')
+    await waitFor(() => expect(screen.getAllByTestId('contractor-object')).toHaveLength(2))
+    // Birinchi obyekt (A) — faqat Karim aka
+    expect(screen.getAllByTestId('contractor-tile').map((x) => x.textContent)).toEqual([expect.stringContaining('Karim aka')])
+    const objB = screen.getAllByTestId('contractor-object').find((x) => x.textContent?.includes('Obyekt B')) as HTMLElement
+    fireEvent.click(objB)
+    const tiles = screen.getAllByTestId('contractor-tile')
+    expect(tiles).toHaveLength(1)
+    expect(tiles[0]).toHaveTextContent('Suvoqchilar brigadasi')
+    expect(screen.queryByText('Karim aka')).not.toBeInTheDocument()
+    fireEvent.click(tiles[0] as HTMLElement)
+    fireEvent.change(screen.getByLabelText(tc.amount), { target: { value: '100000' } })
+    fireEvent.click(screen.getByRole('button', { name: tc.tg.save }))
+    await waitFor(() => expect(contractorsRepo.createContractorPayment).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(contractorsRepo.createContractorPayment).mock.calls[0]?.[0]).toMatchObject({ contractorId: CT_BRIGADA, agreementId: AG_SUVOQ, objectId: 'o-b' })
+  })
+
+  it('server: ustaning shu obyektda kelishuvi yo‘q (contractor_not_on_object) — o‘zbekcha xato', async () => {
+    vi.mocked(contractorsRepo.createContractorPayment).mockRejectedValueOnce(new RepoError('contractor_not_on_object'))
+    open('/tg/contractor-pay')
+    fireEvent.click(await waitFor(() => tile('Karim aka')))
+    fireEvent.change(screen.getByLabelText(tc.amount), { target: { value: '100000' } })
+    fireEvent.click(screen.getByRole('button', { name: tc.tg.save }))
+    expect(await screen.findByText(t.errors.contractor_not_on_object)).toBeInTheDocument()
+  })
+})
+
+async function pickYesterday() {
+  const yesterday = screen.getByRole('button', { name: t.tg.date.yesterday })
+  fireEvent.click(yesterday)
+  await waitFor(() => expect(yesterday).toHaveAttribute('aria-pressed', 'true'))
+}
+
+describe('o‘tgan sana — javobi yo‘qolgan saqlash qayta yuborilsa aynan o‘sha id va vaqt', () => {
+  it('Ish qabul: "Kecha" → tarmoq xatosi → qayta: o‘sha acceptedAt', async () => {
+    vi.mocked(contractorsRepo.createWorkAcceptance).mockRejectedValueOnce(new RepoError('network'))
+    vi.mocked(contractorsRepo.getWorkAcceptanceById).mockRejectedValue(new RepoError('not_found'))
+    open('/tg/work')
+    fireEvent.click(await waitFor(() => tile('Karim aka')))
+    fireEvent.change(screen.getByLabelText(tc.qty), { target: { value: '7' } })
+    await pickYesterday()
+    fireEvent.click(screen.getByRole('button', { name: tc.tg.save }))
+    expect(await screen.findByText(t.errors.network)).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 15))
+    fireEvent.click(screen.getByRole('button', { name: tc.tg.save }))
+    await waitFor(() => expect(contractorsRepo.createWorkAcceptance).toHaveBeenCalledTimes(2))
+    const [first, second] = vi.mocked(contractorsRepo.createWorkAcceptance).mock.calls.map((c) => c[0])
+    expect(first?.acceptedAt).toEqual(expect.any(String))
+    expect(second?.id).toBe(first?.id)
+    expect(second?.acceptedAt).toBe(first?.acceptedAt)
+  })
+
+  it('Ustaga pul: "Kecha" → tarmoq xatosi → qayta: o‘sha paidAt', async () => {
+    vi.mocked(contractorsRepo.createContractorPayment).mockRejectedValueOnce(new RepoError('network'))
+    vi.mocked(contractorsRepo.getContractorPaymentById).mockRejectedValue(new RepoError('not_found'))
+    open('/tg/contractor-pay')
+    fireEvent.click(await waitFor(() => tile('Karim aka')))
+    fireEvent.change(screen.getByLabelText(tc.amount), { target: { value: '150000' } })
+    await pickYesterday()
+    fireEvent.click(screen.getByRole('button', { name: tc.tg.save }))
+    expect(await screen.findByText(t.errors.network)).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 15))
+    fireEvent.click(screen.getByRole('button', { name: tc.tg.save }))
+    await waitFor(() => expect(contractorsRepo.createContractorPayment).toHaveBeenCalledTimes(2))
+    const [first, second] = vi.mocked(contractorsRepo.createContractorPayment).mock.calls.map((c) => c[0])
+    expect(first?.paidAt).toEqual(expect.any(String))
+    expect(second?.id).toBe(first?.id)
+    expect(second?.paidAt).toBe(first?.paidAt)
+  })
+})
+
 describe('bosh ekran va "Yozuvlarim"', () => {
   it('prorab bosh ekrani: "Ish qabul" va "Ustaga pul" plitkalari (Bo‘limlarda takrorlanmaydi)', async () => {
     open('/tg')

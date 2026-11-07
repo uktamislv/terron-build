@@ -165,7 +165,7 @@ function HistoryRow({ item: h, actions }: { item: HistoryItem; actions?: ReactNo
       }
       meta={
         <>
-          <span>{p.work_name ?? p.object_name ?? tc.noObject}</span>
+          <span>{p.work_name ?? p.object_name ?? ''}</span>
           {p.payer_name && <span>{tc.paidBy(p.payer_name)}</span>}
           <span className="tabular">{formatDateTime(p.paid_at)}</span>
           {p.note && <span className="text-ink">{p.note}</span>}

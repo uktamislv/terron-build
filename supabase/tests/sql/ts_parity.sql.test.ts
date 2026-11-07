@@ -687,6 +687,8 @@ describe('ustalar — parityVectors ↔ triggerlar / view / private.*', () => {
          values ($1, $2, $3, 'Ish', 'm²', $4, $5) returning id`,
         [A.id, ct, obj, agreement.rate ?? '1', agreement.planned ?? null],
       )
+      // prorab (profil-ali) shu obyektga biriktirilgan — qabul qiluvchi / to'lovchi bo'la oladi
+      await tx.query(`insert into public.object_members (company_id, object_id, profile_id) values ($1, $2, $3)`, [A.id, obj, P('prorab')])
       return { ct, ag, obj }
     })
   }
@@ -699,13 +701,14 @@ describe('ustalar — parityVectors ↔ triggerlar / view / private.*', () => {
         [A.id, ag, qty, by, at],
       ),
     )
-  const payRow = (tx: Tx, ct: string, amount: Dec, opts: { ag?: string; by?: string; at?: string } = {}): Promise<string> =>
+  // obyekt majburiy: kelishuvdan (ag) yoki bevosita (obj — ustaning shu obyektda kelishuvi bor)
+  const payRow = (tx: Tx, ct: string, amount: Dec, opts: { ag?: string; obj?: string; by?: string; at?: string } = {}): Promise<string> =>
     sys(tx, () =>
       scalar<string>(
         tx,
-        `insert into public.contractor_payments (company_id, contractor_id, agreement_id, amount, payer_id, payment_source, paid_at)
-         values ($1, $2, $3, $4, $5, 'firma', coalesce($6::timestamptz, now())) returning id`,
-        [A.id, ct, opts.ag ?? null, amount, opts.by ?? P('admin'), opts.at ?? null],
+        `insert into public.contractor_payments (company_id, contractor_id, agreement_id, object_id, amount, payer_id, payment_source, paid_at)
+         values ($1, $2, $3, $4, $5, $6, 'firma', coalesce($7::timestamptz, now())) returning id`,
+        [A.id, ct, opts.ag ?? null, opts.obj ?? null, amount, opts.by ?? P('admin'), opts.at ?? null],
       ),
     )
   const openAlerts = (tx: Tx, type: string, key: string, val: string): Promise<Array<{ severity: string; details: Record<string, unknown> }>> =>
@@ -806,7 +809,8 @@ describe('ustalar — parityVectors ↔ triggerlar / view / private.*', () => {
       const person = (id: string | null): string => (id === 'profil-ali' ? P('prorab') : P('admin'))
       const ag = v.acceptance.contractorId === 'usta-1' ? u1.ag : u2.ag
       await acceptRow(tx, ag, '1', person(v.acceptance.acceptedBy), v.acceptance.acceptedAt)
-      for (const p of v.payments) await payRow(tx, ct(p.contractorId), '1000', { by: person(p.payerId), at: p.paidAt })
+      const obj = (id: string): string => (id === 'usta-1' ? u1.obj : u2.obj)
+      for (const p of v.payments) await payRow(tx, ct(p.contractorId), '1000', { obj: obj(p.contractorId), by: person(p.payerId), at: p.paidAt })
       return openAlerts(tx, 'usta_ozi_qabul', 'contractor_id', ct(v.acceptance.contractorId))
     })
     const mine = r.filter((a) => a.details.profile_id === P(v.acceptance.acceptedBy === 'profil-ali' ? 'prorab' : 'admin'))

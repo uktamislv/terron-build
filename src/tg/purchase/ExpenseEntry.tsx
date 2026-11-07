@@ -339,6 +339,8 @@ export function ExpenseEntry({
       }
       const nowIso = new Date().toISOString()
       const draftId = draftIds.idFor(draftFingerprint([category.id, objectId, parsed.value]))
+      // Tanlangan sana vaqti — shu id uchun bir marta (javobi yo'qolgan saqlash qayta yuborilsa — aynan o'sha vaqt)
+      const sentAt = draftIds.freeze(`${entryDate.choice}|${entryDate.other}`, chosenDate)
       // Takroriy xarajat — ogohlantirish, bloklamaydi
       if (!opts.confirmDuplicate) {
         const dup = findDuplicateExpense(
@@ -414,7 +416,7 @@ export function ExpenseEntry({
           amount: parsed.value,
           note,
           payerId: profile.id,
-          spentAt: receiptDate ?? chosenDate ?? null,
+          spentAt: receiptDate ?? sentAt ?? null,
           supplierId: findByTin(suppliers, receipt?.lookup?.sellerTin)?.id ?? null,
           receiptPhotoPath,
           receipt: receiptQr,

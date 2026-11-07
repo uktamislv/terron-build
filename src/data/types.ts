@@ -780,7 +780,8 @@ export interface ContractorPayment {
   company_id: string
   contractor_id: string
   agreement_id: string | null
-  object_id: string | null
+  /** Majburiy: kelishuv bo'lsa — kelishuv obyekti (server qo'yadi). */
+  object_id: string
   amount: Dec
   paid_at: string
   payer_id: string
@@ -797,11 +798,11 @@ export interface ContractorPayment {
   payer_name: string | null
 }
 
-/** `contractor_balances` view: usta × obyekt (obyektsiz to'lovlar — object_id null). balance = qabul − to'lov. */
+/** `contractor_balances` view: usta × obyekt. balance = qabul − to'lov. */
 export interface ContractorBalanceRow {
   company_id: string
   contractor_id: string
-  object_id: string | null
+  object_id: string
   accepted_total: Dec
   paid_total: Dec
   balance: Dec

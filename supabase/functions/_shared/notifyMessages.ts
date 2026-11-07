@@ -367,9 +367,12 @@ export const NOTIFY_TEXTS = {
       expenses: "Xarajat o'zgartirildi",
       work_acceptances: "Ish qabuli o'zgartirildi",
       contractor_payments: "Ustaga to'lov o'zgartirildi",
+      contractor_agreements: "Usta kelishuvi o'zgartirildi",
       other: "Yozuv o'zgartirildi",
     } as Record<string, string>,
     correctedTitle: 'Muallif yozuvni tuzatdi',
+    /** usta kelishuvi: "qabul: 3 marta" */
+    agreementAcceptances: (n: string) => `qabul: ${n} marta`,
     actor: "O'zgartirdi: ",
     author: 'muallif: ',
     viaCorrect: '(tuzatish orqali)',
@@ -412,6 +415,7 @@ export const NOTIFY_TEXTS = {
       accepted_by: 'Qabul qildi',
       agreement_id: 'Kelishuv',
       contractor_id: 'Usta',
+      planned_qty: 'Reja hajmi',
       deleted_at: "O'chirilgan",
     } as Record<string, string>,
     movementTypes: {
@@ -1623,7 +1627,7 @@ function changeValue(key: string, v: unknown, unit: string | null): string {
     return dt ?? nameHtml(String(v)) ?? empty
   }
   if (CHANGE_MONEY_KEYS.includes(key)) return moneyText(v) ?? nameHtml(String(v)) ?? empty
-  if (key === 'qty_base' || key === 'qty') return qtyText(v, unit) ?? empty
+  if (key === 'qty_base' || key === 'qty' || key === 'planned_qty') return qtyText(v, unit) ?? empty
   if (CHANGE_TEXT_KEYS.includes(key)) return nameHtml(String(v)) ?? empty
   if (key === 'payment_source' && typeof v === 'string') return NOTIFY_TEXTS.workflow.paymentSources[v] ?? nameHtml(v) ?? empty
   if (key === 'type') {
@@ -1649,8 +1653,8 @@ function recordChangeItems(p: AlertPayload): string[] {
   const changed = Array.isArray(d.changed) ? d.changed.filter((k): k is string => typeof k === 'string') : []
   const before = recordObj(d.before)
   const after = recordObj(d.after)
-  // usta qabuli: hajm kelishuv birligida (details.unit)
-  const unit = isContractorAlert(p) && typeof d.unit === 'string' ? d.unit : unitOf(p)
+  // usta qabuli / kelishuvi: hajm kelishuv birligida (details.unit)
+  const unit = (isContractorAlert(p) || d.table === 'contractor_agreements') && typeof d.unit === 'string' ? d.unit : unitOf(p)
   const lines: string[] = []
   for (const key of changed) {
     const label = t.labels[key] ?? nameHtml(key) ?? '?'
@@ -1697,6 +1701,7 @@ function recordChangeTitle(type: string, d: Record<string, unknown>): string {
   if (d.table === 'expenses') return t.titles.expenses ?? t.titles.other ?? ''
   if (d.table === 'work_acceptances') return t.titles.work_acceptances ?? t.titles.other ?? ''
   if (d.table === 'contractor_payments') return t.titles.contractor_payments ?? t.titles.other ?? ''
+  if (d.table === 'contractor_agreements') return t.titles.contractor_agreements ?? t.titles.other ?? ''
   if (d.table === 'movements') {
     if (d.movement_type === 'kirim') return t.titles.kirim ?? ''
     if (d.movement_type === 'chiqim') return t.titles.chiqim ?? ''
@@ -1710,8 +1715,27 @@ function recordChangeLines(p: AlertPayload): string[] {
   const d = p.details
   const material = nameHtml(p.material_name) ?? nameHtml(d.material_name)
   if (d.via === 'cancel_own_entry') return cancelOwnEntryLines(p)
-  const ctx = hasOwnContext(p) ? ownContextLine(p) : [material, nameHtml(p.object_name)].filter((x) => x).join(' · ')
+  const ctx = hasOwnContext(p)
+    ? ownContextLine(p)
+    : d.table === 'contractor_agreements'
+      ? agreementContextLine(p)
+      : [material, nameHtml(p.object_name)].filter((x) => x).join(' · ')
   return [ctx, ...recordChangeItems(p), reasonLine(d), recordChangeActor(d)]
+}
+
+/** Usta kelishuvi (20261115, M3): "Usta Anvar · G'isht terish · Obyekt A · qabul: 3 marta". */
+function agreementContextLine(p: AlertPayload): string {
+  const d = p.details
+  const name = nameHtml(d.contractor_name)
+  const n = typeof d.acceptances_count === 'number' && d.acceptances_count > 0 ? d.acceptances_count : null
+  return [
+    name ? `Usta ${name}` : null,
+    nameHtml(d.work_name),
+    nameHtml(p.object_name) ?? nameHtml(d.object_name),
+    n !== null ? NOTIFY_TEXTS.recordChange.agreementAcceptances(count(n)) : null,
+  ]
+    .filter((x) => x)
+    .join(' · ')
 }
 
 /** Sozlama qiymati: vaqt "22:00", son, ha/yo'q, bo'sh "—". */

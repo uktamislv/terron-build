@@ -202,7 +202,10 @@ describe('RLS', () => {
         wa2: await tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj2, qty: 1, created_by: P(role) }),
         cp1: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj1, amount: 1000, payer_id: P(role), created_by: P(role) }),
         cp2: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj2, amount: 1000, payer_id: P(role), created_by: P(role) }),
-        cpNone: await tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct3, amount: 1000, payer_id: P(role), created_by: P(role) }),
+        // kelishuvsiz, obyekt bevosita (ct1 ning obj3 da kelishuvi bor)
+        cpNone: await tryAdd(tx, 'contractor_payments', {
+          contractor_id: A.ids.ct1, object_id: A.ids.obj3, amount: 1000, payer_id: P(role), created_by: P(role),
+        }),
         cpOther: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj1, amount: 1000, payer_id: P('admin'), created_by: P(role) }),
         otherCo: await res(tx, `insert into public.contractors (company_id, name, created_by) values ($1, 'X', $2)`, [B.id, P(role)]),
       }))
@@ -256,7 +259,7 @@ describe('RLS', () => {
         contractor_id: A.ids.ct1, object_id: B.ids.obj1, work_name: 'x', unit: 'kun', rate: 1, created_by: P('admin'),
       }),
       wa: await tryAdd(tx, 'work_acceptances', { agreement_id: B.ids.ag_obj1, qty: 1, created_by: P('admin') }),
-      cp: await tryAdd(tx, 'contractor_payments', { contractor_id: B.ids.ct1, amount: 1, created_by: P('admin') }),
+      cp: await tryAdd(tx, 'contractor_payments', { contractor_id: B.ids.ct1, object_id: A.ids.obj1, amount: 1, created_by: P('admin') }),
     }))
     expect(r).toEqual({ ag: '23503:', obj: '23503:', wa: '23503:contractor_agreement_not_found', cp: '23503:' })
   })
@@ -328,7 +331,7 @@ describe('guardlar', () => {
       const newAg = await tryAdd(tx, 'contractor_agreements', {
         contractor_id: ct, object_id: A.ids.obj1, work_name: 'x', unit: 'kun', rate: 1, created_by: P('admin'),
       })
-      const payInactive = await tryAdd(tx, 'contractor_payments', { contractor_id: ct, amount: 1000, created_by: P('admin') })
+      const payInactive = await tryAdd(tx, 'contractor_payments', { contractor_id: ct, object_id: A.ids.obj1, amount: 1000, created_by: P('admin') })
       const delCt = await res(tx, `update public.contractors set deleted_at = now() where id = $1`, [ct])
       const delAg = await res(tx, `update public.contractor_agreements set deleted_at = now() where id = $1`, [ag])
       const moveAg = await res(tx, `update public.contractor_agreements set object_id = $2 where id = $1`, [ag, A.ids.obj2])
@@ -398,7 +401,9 @@ describe('guardlar', () => {
       prorab: await as('prorab', async (tx) =>
         src(tx, await pay(tx, { agreement_id: A.ids.ag_obj1, payer_id: P('prorab'), payment_source: 'firma', created_by: P('prorab') })),
       ),
-      buxDefault: await as('buxgalter', async (tx) => src(tx, await pay(tx, { contractor_id: A.ids.ct3, created_by: P('buxgalter') }))),
+      buxDefault: await as('buxgalter', async (tx) =>
+        src(tx, await pay(tx, { contractor_id: A.ids.ct1, object_id: A.ids.obj3, created_by: P('buxgalter') })),
+      ),
       adminFor: await as('admin', async (tx) => src(tx, await pay(tx, { agreement_id: A.ids.ag_obj1, payer_id: P('prorab'), created_by: P('admin') }))),
       adminChoice: await as('admin', async (tx) =>
         src(tx, await pay(tx, { agreement_id: A.ids.ag_obj1, payer_id: P('prorab'), payment_source: 'firma', created_by: P('admin') })),
@@ -418,7 +423,7 @@ describe('guardlar', () => {
       adminBackdated: await as('admin', (tx) =>
         tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj1, qty: 1, accepted_at: ago, created_by: P('admin') }),
       ),
-      zero: await as('admin', (tx) => tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct3, amount: 0, created_by: P('admin') })),
+      zero: await as('admin', (tx) => tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj1, amount: 0, created_by: P('admin') })),
       zeroQty: await as('admin', (tx) => tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj1, qty: 0, created_by: P('admin') })),
     }
     expect(r).toEqual({
@@ -497,9 +502,9 @@ describe('qoida 1 — usta_avans_ortiq', () => {
       await tx.query(`update public.companies set contractor_advance_limit = 0 where id = $1`, [A.id])
       await pay(tx, { agreement_id: A.ids.ag_obj1, amount: 500_000, payment_source: 'firma', created_by: P('admin') })
       const s7 = await state()
-      // obyektsiz to'lov — object_id = null qatori
-      await pay(tx, { contractor_id: A.ids.ct3, amount: 1000, payment_source: 'firma', created_by: P('admin') })
-      const none = (await alertsOf(tx, 'usta_avans_ortiq', ['contractor_id', A.ids.ct3!]))[0]!
+      // boshqa obyekt (kelishuvsiz to'lov, obyekt bevosita) — alohida usta + obyekt juftligi
+      await pay(tx, { contractor_id: A.ids.ct1, object_id: A.ids.obj3, amount: 1000, payment_source: 'firma', created_by: P('admin') })
+      const none = (await alertsOf(tx, 'usta_avans_ortiq', ['object_id', A.ids.obj3!]))[0]!
       return { s1, det, s2, s3, s4, s5, s6, s7, none }
     })
     expect(r.s1).toEqual([['yangi', 'ogohlantirish', 100000]])
@@ -514,8 +519,8 @@ describe('qoida 1 — usta_avans_ortiq', () => {
     expect(r.s5.map((x) => x[0])).toEqual(['yopildi', 'yopildi', 'yangi'])
     expect(r.s6.map((x) => x[0])).toEqual(['yopildi', 'yopildi', 'yopildi'])
     expect(r.s7).toEqual(r.s6)
-    expect(r.none).toMatchObject({ status: 'yangi', object_id: null })
-    expect(r.none.details).toMatchObject({ object_id: null, paid: 1000, accepted: 0, over: 1000 })
+    expect(r.none).toMatchObject({ status: 'yangi', object_id: A.ids.obj3 })
+    expect(r.none.details).toMatchObject({ contractor_id: A.ids.ct1, object_id: A.ids.obj3, paid: 1000, accepted: 0, over: 1000 })
   })
 
   it('admin qo`lda yopgan alert — avans oshmasa qayta ochilmaydi', async () => {
@@ -736,7 +741,7 @@ describe('yozuv_* va RPC', () => {
 
   it('to`lov: buxgalter correct_entry (summa) va cancel_own_entry; prorab — o`z obyekti', async () => {
     const r = await as('buxgalter', async (tx) => {
-      const id = await pay(tx, { contractor_id: A.ids.ct3, amount: 20_000, created_by: P('buxgalter') })
+      const id = await pay(tx, { agreement_id: A.ids.ag_obj3, amount: 20_000, created_by: P('buxgalter') })
       const corr = await res(tx, `select public.correct_entry('contractor_payments', $1, p_total_amount => 25000)`, [id])
       const zero = await res(tx, `select public.correct_entry('contractor_payments', $1, p_total_amount => 0)`, [id])
       const amount = await scalar<string>(tx, `select amount::text from public.contractor_payments where id = $1`, [id])
@@ -755,7 +760,7 @@ describe('yozuv_* va RPC', () => {
       corr: 'OK:1', zero: '22023:correct_invalid', amount: '25000.00', noReason: '22023:correct_invalid', cancel: 'OK:1', ownDeleted: 1, och: 0,
     })
     expect(r.tuz.map((a) => (a.details as Row).via).sort()).toEqual(['cancel_own_entry', 'correct_entry'])
-    expect(r.tuz.find((a) => (a.details as Row).via === 'cancel_own_entry')!.details).toMatchObject({ table: 'contractor_payments', amount: 25000, reason: 'ikki marta', contractor_name: 'A elektrik' })
+    expect(r.tuz.find((a) => (a.details as Row).via === 'cancel_own_entry')!.details).toMatchObject({ table: 'contractor_payments', amount: 25000, reason: 'ikki marta', contractor_name: 'A usta Karim' })
   })
 
   it('soft delete → yozuv_ochirildi; restore_record → yozuv_tiklandi; deleted_records yorlig`i; audit (veb)', async () => {
@@ -866,12 +871,13 @@ describe('podotchet va balans', () => {
       const q = (): Promise<Row[]> =>
         rows(tx, `select contractor_id, object_id, accepted_total::text, paid_total::text, balance::text from public.contractor_balances where company_id = $1 order by balance desc`, [A.id])
       const b0 = await q()
-      await pay(tx, { contractor_id: A.ids.ct1, amount: 30_000, payment_source: 'firma', created_by: P('admin') })
+      await pay(tx, { contractor_id: A.ids.ct1, object_id: A.ids.obj3, amount: 30_000, payment_source: 'firma', created_by: P('admin') })
       const tot = await one(tx, `select accepted_total::text, paid_total::text, balance::text from public.contractor_totals where contractor_id = $1`, [A.ids.ct1])
-      const nullRow = await one(tx, `select balance::text from public.contractor_balances where contractor_id = $1 and object_id is null`, [A.ids.ct1])
+      const nullRow = await one(tx, `select balance::text from public.contractor_balances where contractor_id = $1 and object_id = $2`, [A.ids.ct1, A.ids.obj3])
+      const nulls = await scalar<number>(tx, `select count(*)::int from public.contractor_balances where object_id is null`)
       await tx.query(`update public.work_acceptances set deleted_at = now() where id = $1`, [A.ids.wa_obj2])
       const b2 = await one(tx, `select accepted_total::text, balance::text from public.contractor_balances where contractor_id = $1`, [A.ids.ct2])
-      return { b0, tot, nullRow, b2 }
+      return { b0, tot, nullRow, nulls, b2 }
     })
     expect(r.b0).toEqual([
       { contractor_id: A.ids.ct1, object_id: A.ids.obj1, accepted_total: '1000000.00', paid_total: '500000.00', balance: '500000.00' },
@@ -879,6 +885,7 @@ describe('podotchet va balans', () => {
     ])
     expect(r.tot).toEqual({ accepted_total: '1000000.00', paid_total: '530000.00', balance: '470000.00' })
     expect(r.nullRow).toEqual({ balance: '-30000.00' })
+    expect(r.nulls).toBe(0)
     expect(r.b2).toEqual({ accepted_total: '0.00', balance: '-50000.00' })
   })
 
@@ -936,5 +943,282 @@ describe('podotchet va balans', () => {
       contractor_alerts: 2,
     })
     expect(r.st).toMatchObject({ contractor_week: '12345.00' })
+  })
+})
+
+// ============================================================================
+// Ko'rib chiqish tuzatishlari (M1–M3, L1, L2, L4)
+// ============================================================================
+describe('M1 — to`lovda obyekt majburiy', () => {
+  it('obyekt yo`q — contractor_object_required; kelishuv bilan mos kelmaydi — mismatch; kelishuv almashsa obyekt ham', async () => {
+    const r = await as('admin', async (tx) => {
+      const none = await tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct1, amount: 1000, created_by: P('admin') })
+      const mismatch = await tryAdd(tx, 'contractor_payments', {
+        agreement_id: A.ids.ag_obj1, object_id: A.ids.obj3, amount: 1000, created_by: P('admin'),
+      })
+      const match = await tryAdd(tx, 'contractor_payments', {
+        agreement_id: A.ids.ag_obj1, object_id: A.ids.obj1, amount: 1000, created_by: P('admin'),
+      })
+      const id = await pay(tx, { agreement_id: A.ids.ag_obj1, payment_source: 'firma', created_by: P('admin') })
+      // admin kelishuvni almashtiradi (obyektga tegmaydi) — obyekt kelishuvdan
+      await tx.query(`update public.contractor_payments set agreement_id = $2 where id = $1`, [id, A.ids.ag_obj3])
+      const moved = await scalar<string>(tx, `select object_id from public.contractor_payments where id = $1`, [id])
+      const clear = await res(tx, `update public.contractor_payments set agreement_id = null, object_id = null where id = $1`, [id])
+      const nullable = await scalar<string>(
+        tx,
+        `select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'contractor_payments' and column_name = 'object_id'`,
+      )
+      return { none, mismatch, match, moved, clear, nullable }
+    })
+    expect(r).toEqual({
+      none: '23502:contractor_object_required',
+      mismatch: '23514:contractor_agreement_mismatch',
+      match: 'OK:1',
+      moved: A.ids.obj3,
+      clear: '23502:contractor_object_required',
+      nullable: 'NO',
+    })
+  })
+})
+
+describe('M2 — ustaning shu obyektda kelishuvi bo`lishi shart', () => {
+  it('barcha rollar (admin ham); yopilgan kelishuv yetadi, o`chirilgani — yo`q; tayangan kelishuvni o`chirib bo`lmaydi', async () => {
+    const r = await as('admin', async (tx) => {
+      const admin = await tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct3, object_id: A.ids.obj1, amount: 1000, created_by: P('admin') })
+      const adminCt2 = await tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct2, object_id: A.ids.obj1, amount: 1000, created_by: P('admin') })
+      // admin mavjud to'lovni kelishuvsiz boshqa obyektga ko'chiradi
+      const move = await res(tx, `update public.contractor_payments set agreement_id = null, object_id = $2 where id = $1`, [A.ids.cp_obj1, A.ids.obj2])
+      const { ct, ag } = await newAgreement(tx)
+      await tx.query(`update public.contractor_agreements set status = 'yopilgan' where id = $1`, [ag])
+      const closedOk = await tryAdd(tx, 'contractor_payments', { contractor_id: ct, object_id: A.ids.obj1, amount: 1000, created_by: P('admin') })
+      // yagona tirik kelishuvga kelishuvsiz to'lov tayanadi — o'chirib / ko'chirib bo'lmaydi
+      const delAg = await res(tx, `update public.contractor_agreements set deleted_at = now() where id = $1`, [ag])
+      const moveAg = await res(tx, `update public.contractor_agreements set object_id = $2 where id = $1`, [ag, A.ids.obj2])
+      // ikkinchi kelishuv bo'lsa — birinchisini o'chirsa bo'ladi
+      const ag2 = await sys(tx, () =>
+        scalar<string>(
+          tx,
+          `insert into public.contractor_agreements (company_id, contractor_id, object_id, work_name, unit, rate) values ($1, $2, $3, 'Ikkinchi', 'kun', 1) returning id`,
+          [A.id, ct, A.ids.obj1],
+        ),
+      )
+      const delAgOk = await res(tx, `update public.contractor_agreements set deleted_at = now() where id = $1`, [ag])
+      const delAg2 = await res(tx, `update public.contractor_agreements set deleted_at = now() where id = $1`, [ag2])
+      // o'chirilgan kelishuv hisobga olinmaydi
+      const free = await newAgreement(tx)
+      await tx.query(`update public.contractor_agreements set deleted_at = now() where id = $1`, [free.ag])
+      const onDeleted = await tryAdd(tx, 'contractor_payments', { contractor_id: free.ct, object_id: A.ids.obj1, amount: 1000, created_by: P('admin') })
+      return { admin, adminCt2, move, closedOk, delAg, moveAg, delAgOk, delAg2, onDeleted }
+    })
+    expect(r).toEqual({
+      admin: '23514:contractor_not_on_object',
+      adminCt2: '23514:contractor_not_on_object',
+      move: '23514:contractor_not_on_object',
+      closedOk: 'OK:1',
+      delAg: '55000:contractor_in_use',
+      moveAg: '55000:contractor_in_use',
+      delAgOk: 'OK:1',
+      delAg2: '55000:contractor_in_use',
+      onDeleted: '23514:contractor_not_on_object',
+    })
+    const other = {
+      bux: await as('buxgalter', (tx) =>
+        tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct3, object_id: A.ids.obj2, amount: 1000, payer_id: P('buxgalter'), created_by: P('buxgalter') }),
+      ),
+      buxOk: await as('buxgalter', (tx) =>
+        tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct2, object_id: A.ids.obj2, amount: 1000, payer_id: P('buxgalter'), created_by: P('buxgalter') }),
+      ),
+      prorab: await as('prorab', (tx) =>
+        tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct2, object_id: A.ids.obj1, amount: 1000, payer_id: P('prorab'), created_by: P('prorab') }),
+      ),
+      prorabOk: await as('prorab', (tx) =>
+        tryAdd(tx, 'contractor_payments', { contractor_id: A.ids.ct1, object_id: A.ids.obj1, amount: 1000, payer_id: P('prorab'), created_by: P('prorab') }),
+      ),
+    }
+    expect(other).toEqual({
+      bux: '23514:contractor_not_on_object',
+      buxOk: 'OK:1',
+      prorab: '23514:contractor_not_on_object',
+      prorabOk: 'OK:1',
+    })
+  })
+
+  it('tiklash: kelishuvi o`chirilgan to`lov — contractor_not_on_object', async () => {
+    const r = await as('admin', async (tx) => {
+      const { ct, ag } = await newAgreement(tx)
+      const id = await pay(tx, { contractor_id: ct, object_id: A.ids.obj1, payment_source: 'firma', created_by: P('admin') })
+      await tx.query(`update public.contractor_payments set deleted_at = now() where id = $1`, [id])
+      await tx.query(`update public.contractor_agreements set deleted_at = now() where id = $1`, [ag])
+      return res(tx, `select public.restore_record('contractor_payments', $1)`, [id])
+    })
+    expect(r).toBe('23514:contractor_not_on_object')
+  })
+})
+
+describe('M3 — qabuli bor kelishuvda narx / reja o`zgarsa — yozuv_ozgartirildi', () => {
+  it('rate, planned_qty; qabulsiz yoki boshqa ustun — alert yo`q; trigger', async () => {
+    const r = await as('admin', async (tx) => {
+      const q = (id: string): Promise<Row[]> =>
+        sys(tx, () =>
+          rows(
+            tx,
+            `select severity::text, object_id, details from public.alerts
+              where type::text = 'yozuv_ozgartirildi' and details ->> 'table' = 'contractor_agreements' and details ->> 'record_id' = $1
+              order by jsonb_array_length(details -> 'changed'), id`,
+            [id],
+          ),
+        )
+      await tx.query(`update public.contractor_agreements set rate = 120000 where id = $1`, [A.ids.ag_obj1])
+      await to(tx, 'buxgalter')
+      await tx.query(`update public.contractor_agreements set planned_qty = 150, rate = 130000 where id = $1`, [A.ids.ag_obj1])
+      await tx.query(`update public.contractor_agreements set note = 'izoh', status = 'yopilgan' where id = $1`, [A.ids.ag_obj1])
+      const ag1 = await q(A.ids.ag_obj1!)
+      // qabulsiz kelishuv (ag_obj3)
+      await tx.query(`update public.contractor_agreements set rate = 1 where id = $1`, [A.ids.ag_obj3])
+      const ag3 = await q(A.ids.ag_obj3!)
+      // qabuli o'chirilgan kelishuv
+      await to(tx, 'admin')
+      const { ag } = await newAgreement(tx)
+      const w = await accept(tx, { agreement_id: ag, qty: 1, created_by: P('admin') })
+      await tx.query(`update public.work_acceptances set deleted_at = now() where id = $1`, [w])
+      await tx.query(`update public.contractor_agreements set rate = 99 where id = $1`, [ag])
+      const dead = await q(ag)
+      return { ag1, ag3, dead }
+    })
+    expect(r.ag1).toHaveLength(2)
+    expect(r.ag1[0]).toMatchObject({ severity: 'ogohlantirish', object_id: A.ids.obj1 })
+    expect(r.ag1[0]!.details).toMatchObject({
+      table: 'contractor_agreements', record_id: A.ids.ag_obj1, agreement_id: A.ids.ag_obj1, changed: ['rate'],
+      before: { rate: 100000 }, after: { rate: 120000 }, via: 'direct', actor_profile_id: P('admin'), actor_name: 'A admin',
+      contractor_id: A.ids.ct1, contractor_name: 'A usta Karim', object_id: A.ids.obj1, object_name: 'A obj1',
+      work_name: "G'isht terish", unit: 'm³', acceptances_count: 1, accepted_qty: 10,
+    })
+    expect(r.ag1[1]!.details).toMatchObject({
+      changed: ['planned_qty', 'rate'], before: { planned_qty: 100, rate: 120000 }, after: { planned_qty: 150, rate: 130000 },
+      actor_name: 'A buxgalter',
+    })
+    expect(r.ag3).toEqual([])
+    expect(r.dead).toEqual([])
+    expect(
+      await scalar<number>(
+        db,
+        `select count(*)::int from pg_trigger where tgrelid = 'public.contractor_agreements'::regclass and tgname = 'zz_posted_change'`,
+      ),
+    ).toBe(1)
+  })
+})
+
+describe('L1 — hajm oshirilsa kelishuv va usta faol bo`lishi shart', () => {
+  it('yopilgan kelishuv / nofaol usta: oshirish — rad, kamaytirish va izoh — ruxsat', async () => {
+    const r = await as('prorab', async (tx) => {
+      const { ct, ag } = await newAgreement(tx)
+      const id = await accept(tx, { agreement_id: ag, qty: 2, created_by: P('prorab') })
+      await sys(tx, () => tx.query(`update public.contractor_agreements set status = 'yopilgan' where id = $1`, [ag]))
+      const upClosed = await res(tx, `select public.correct_entry('work_acceptances', $1, p_qty_input => 3)`, [id])
+      const down = await res(tx, `select public.correct_entry('work_acceptances', $1, p_qty_input => 1.5)`, [id])
+      const note = await res(tx, `select public.correct_entry('work_acceptances', $1, p_note => 'izoh')`, [id])
+      await sys(tx, async () => {
+        await tx.query(`update public.contractor_agreements set status = 'faol' where id = $1`, [ag])
+        await tx.query(`update public.contractors set is_active = false where id = $1`, [ct])
+      })
+      const upInactive = await res(tx, `select public.correct_entry('work_acceptances', $1, p_qty_input => 4)`, [id])
+      await to(tx, 'admin')
+      const adminUp = await res(tx, `update public.work_acceptances set qty = 5 where id = $1`, [id])
+      const adminDown = await res(tx, `update public.work_acceptances set qty = 1 where id = $1`, [id])
+      const qty = await scalar<string>(tx, `select qty::text from public.work_acceptances where id = $1`, [id])
+      return { upClosed, down, note, upInactive, adminUp, adminDown, qty }
+    })
+    expect(r).toEqual({
+      upClosed: 'P0001:contractor_agreement_closed',
+      down: 'OK:1',
+      note: 'OK:1',
+      upInactive: 'P0001:contractor_inactive',
+      adminUp: 'P0001:contractor_inactive',
+      adminDown: 'OK:1',
+      qty: '1.000000',
+    })
+  })
+})
+
+describe('L2 — qabul qiluvchi / to`lovchi prorab shu obyektga biriktirilgan bo`lishi shart', () => {
+  it('admin boshqa odam nomidan: obyektga biriktirilmagan prorab, noto`g`ri rol — rad', async () => {
+    const r = await as('admin', async (tx) => {
+      const out = {
+        accObj1: await tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj1, qty: 1, accepted_by: P('prorab'), created_by: P('admin') }),
+        accObj2: await tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj2, qty: 1, accepted_by: P('prorab'), created_by: P('admin') }),
+        accBux: await tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj1, qty: 1, accepted_by: P('buxgalter'), created_by: P('admin') }),
+        accUpd: await res(tx, `update public.work_acceptances set accepted_by = $2 where id = $1`, [A.ids.wa_obj2, P('prorab')]),
+        payObj1: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj1, amount: 1, payer_id: P('prorab'), created_by: P('admin') }),
+        payObj2: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj2, amount: 1, payer_id: P('prorab'), created_by: P('admin') }),
+        payBuxObj2: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj2, amount: 1, payer_id: P('buxgalter'), created_by: P('admin') }),
+        payDir: await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj1, amount: 1, payer_id: P('direktor'), created_by: P('admin') }),
+      }
+      // prorab to'lagan to'lovni admin biriktirilmagan obyektga (boshqa kelishuv) ko'chiradi
+      const id = await pay(tx, { agreement_id: A.ids.ag_obj1, amount: 1, payer_id: P('prorab'), created_by: P('admin') })
+      const payMove = await res(tx, `update public.contractor_payments set agreement_id = $2 where id = $1`, [id, A.ids.ag_obj3])
+      // obyektdan chiqarilgan prorab
+      await raw(tx, `update public.object_members set deleted_at = now() where id = $1`, [A.ids.mem_prorab])
+      const accRemoved = await tryAdd(tx, 'work_acceptances', { agreement_id: A.ids.ag_obj1, qty: 1, accepted_by: P('prorab'), created_by: P('admin') })
+      const payRemoved = await tryAdd(tx, 'contractor_payments', { agreement_id: A.ids.ag_obj1, amount: 1, payer_id: P('prorab'), created_by: P('admin') })
+      return { ...out, payMove, accRemoved, payRemoved }
+    })
+    expect(r).toEqual({
+      accObj1: 'OK:1',
+      accObj2: '23514:contractor_accepted_by_invalid',
+      accBux: '23514:contractor_accepted_by_invalid',
+      accUpd: '23514:contractor_accepted_by_invalid',
+      payObj1: 'OK:1',
+      payObj2: '23514:contractor_payer_invalid',
+      payBuxObj2: 'OK:1',
+      payDir: '23514:contractor_payer_invalid',
+      payMove: '23514:contractor_payer_invalid',
+      accRemoved: '23514:contractor_accepted_by_invalid',
+      payRemoved: '23514:contractor_payer_invalid',
+    })
+  })
+})
+
+describe('L4 — ustalar rasmi: firma bo`yicha ko`ruvchi faqat ustalar bo`limini ko`ra olsa', () => {
+  it('taminotchi — ish qabuli va tilxat rasmini ko`rmaydi (o`chirilgan ham); boshqa rasmlar — o`zgarishsiz; prorab — o`z obyekti', async () => {
+    const r = await as('admin', async (tx) => {
+      const accPath = photoPath()
+      const payPath = photoPath()
+      const obj2Path = photoPath()
+      const loose = photoPath()
+      for (const p of [accPath, payPath, obj2Path, loose]) await upload(tx, p, A.users.admin.authUid)
+      const w = await accept(tx, { agreement_id: A.ids.ag_obj1, qty: 1, photo_path: accPath, created_by: P('admin') })
+      await pay(tx, { agreement_id: A.ids.ag_obj2, receipt_photo_path: payPath, created_by: P('admin') })
+      await accept(tx, { agreement_id: A.ids.ag_obj2, qty: 1, photo_path: obj2Path, created_by: P('admin') })
+      const seen = async (): Promise<Record<string, number[]>> => {
+        const out: Record<string, number[]> = {}
+        for (const role of ['admin', 'direktor', 'buxgalter', 'taminotchi', 'prorab', 'haydovchi'] as const) {
+          await to(tx, role)
+          const counts: number[] = []
+          for (const p of [accPath, payPath, obj2Path, loose]) {
+            counts.push(await scalar<number>(tx, `select count(*)::int from storage.objects where name = $1`, [p]))
+          }
+          out[role] = counts
+        }
+        await to(tx, 'admin')
+        return out
+      }
+      const before = await seen()
+      await tx.query(`update public.work_acceptances set deleted_at = now() where id = $1`, [w])
+      const afterDelete = await seen()
+      return { before, afterDelete }
+    })
+    // [ish qabuli obj1, tilxat obj2, ish qabuli obj2, biriktirilmagan]
+    expect(r.before).toEqual({
+      admin: [1, 1, 1, 1],
+      direktor: [1, 1, 1, 1],
+      buxgalter: [1, 1, 1, 1],
+      taminotchi: [0, 0, 0, 1],
+      prorab: [1, 0, 0, 0],
+      haydovchi: [0, 0, 0, 0],
+    })
+    expect(r.afterDelete.taminotchi).toEqual([0, 0, 0, 1])
+    expect(r.afterDelete.direktor).toEqual([1, 1, 1, 1])
+    // o'chirilgan qabul — prorab RLS bo'yicha ko'rmaydi
+    expect(r.afterDelete.prorab).toEqual([0, 0, 0, 0])
   })
 })

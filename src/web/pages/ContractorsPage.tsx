@@ -470,7 +470,6 @@ export function ContractorsPage() {
         <PayDialog
           contractor={dialog.contractor}
           agreements={openAgreements}
-          objects={data.objects.filter((o) => o.status === 'faol')}
           balance={openBalance}
           defaultObjectId={objectFilter}
           onClose={() => setDialog(null)}

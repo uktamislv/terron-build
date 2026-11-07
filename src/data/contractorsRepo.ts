@@ -386,10 +386,10 @@ export interface NewContractorPayment {
   id: string
   companyId: string
   contractorId: string
-  /** Kelishuv berilsa — obyekt server tomonidan kelishuvdan. */
+  /** Kelishuv berilsa — obyekt server tomonidan kelishuvdan (UI ham kelishuv obyektini yuboradi). */
   agreementId?: string | null
-  /** Kelishuvsiz to'lovda obyekt (prorab uchun majburiy — RLS). */
-  objectId?: string | null
+  /** Majburiy: to'lov obyektga yoziladi; usta shu obyektda kelishuvga ega bo'lishi kerak (`contractor_not_on_object`). */
+  objectId: string
   /** Dec satr, so'm. */
   amount: Dec
   paidAt?: string | null
@@ -403,7 +403,8 @@ export interface NewContractorPayment {
 
 /**
  * Ustaga pul berish (avans yoki to'lov). Idempotent (qoralama id'si). Yopilgan kelishuv / nofaol usta —
- * ruxsat (qarzni to'lash). To'lovchi rolga mos emas — `contractor_payer_invalid`.
+ * ruxsat (qarzni to'lash). To'lovchi rolga mos emas — `contractor_payer_invalid`; ustaning shu obyektda
+ * kelishuvi yo'q — `contractor_not_on_object`.
  */
 export async function createContractorPayment(input: NewContractorPayment): Promise<ContractorPayment> {
   const row: Record<string, unknown> = {
@@ -411,11 +412,11 @@ export async function createContractorPayment(input: NewContractorPayment): Prom
     company_id: input.companyId,
     contractor_id: input.contractorId,
     agreement_id: input.agreementId || null,
+    object_id: input.objectId,
     amount: input.amount,
     note: clean(input.note),
     receipt_photo_path: clean(input.receiptPhotoPath, 1000),
   }
-  if (!input.agreementId) row.object_id = input.objectId || null
   if (input.paidAt) row.paid_at = input.paidAt
   if (input.payerId) row.payer_id = input.payerId
   if (input.paymentSource) row.payment_source = input.paymentSource

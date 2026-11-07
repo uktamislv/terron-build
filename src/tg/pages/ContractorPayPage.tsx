@@ -164,6 +164,8 @@ function ContractorPay({ profile }: { profile: Profile }) {
         return
       }
       const draftId = draftIds.idFor(draftFingerprint([choice.contractor.id, agreement?.id ?? objectId, parsed.value]))
+      // To'lov vaqti — shu id uchun bir marta (javobi yo'qolgan saqlash qayta yuborilsa — aynan o'sha vaqt)
+      const sentAt = draftIds.freeze(`${entryDate.choice}|${entryDate.other}`, paidAt)
       savingRef.current = true
       setSaving(true)
       setSaveError(null)
@@ -198,7 +200,7 @@ function ContractorPay({ profile }: { profile: Profile }) {
           agreementId: agreement?.id ?? null,
           objectId,
           amount: parsed.value,
-          paidAt: paidAt ?? null,
+          paidAt: sentAt ?? null,
           payerId: profile.id,
           receiptPhotoPath,
           note,

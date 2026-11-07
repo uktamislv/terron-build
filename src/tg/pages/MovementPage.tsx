@@ -460,6 +460,8 @@ export function MovementPage() {
       setNegativeAsk(false)
       // Yuboriladigan id: xatodan keyin asosiy maydonlar o'zgargan bo'lsa — yangi
       const draftId = draftIds.idFor(draftFingerprint([type, objectId, materialId, unitId, result.qtyInput]))
+      // Yozuv vaqti — shu id uchun bir marta (javobi yo'qolgan saqlash qayta yuborilsa — aynan o'sha vaqt)
+      const sentAt = draftIds.freeze(`${entryDate.choice}|${entryDate.other}`, occurredAt)
       // Batch 12 (C): takroriy yozuv — ogohlantirish, bloklamaydi ("Baribir saqlash")
       if (!opts.confirmDuplicate && qtyBase !== null) {
         const prev = recent
@@ -530,7 +532,7 @@ export function MovementPage() {
           photoPath,
           geo: geoFix,
           // "Bugun" — sana yuborilmaydi (server now())
-          ...(occurredAt ? { occurredAt } : {}),
+          ...(sentAt ? { occurredAt: sentAt } : {}),
           ...(purchaseId ? { purchaseId } : {}),
         })
         // Rasm xeshi — serverda, fonda (xato foydalanuvchiga ta'sir qilmaydi)

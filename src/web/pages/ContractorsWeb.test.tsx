@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import * as authRepo from '@/data/authRepo'
 import * as contractorsRepo from '@/data/contractorsRepo'
+import { RepoError } from '@/data/errors'
+import * as objectMembersRepo from '@/data/objectMembersRepo'
+import * as profileDirectory from '@/data/profileDirectory'
+import { tashkentDateOf } from '@/domain/entryDate'
 import type { Role } from '@/domain/roles'
 import { t } from '@/i18n'
 import { formatSum as fmtSum } from '@/lib/format'
@@ -32,6 +36,7 @@ vi.mock('@/data/authRepo', () => ({
   changePassword: vi.fn(),
   MIN_PASSWORD_LENGTH: 8,
 }))
+vi.mock('@/data/objectMembersRepo', () => ({ listObjectMembers: vi.fn(async () => []) }))
 vi.mock('@/data/objectsRepo', () => ({ listObjects: vi.fn(async () => [makeObject('o-a', 'Obyekt A'), makeObject('o-b', 'Obyekt B')]) }))
 vi.mock('@/data/profileDirectory', async (orig) => ({
   ...(await orig<typeof import('@/data/profileDirectory')>()),
@@ -39,7 +44,7 @@ vi.mock('@/data/profileDirectory', async (orig) => ({
   listActiveDirectory: vi.fn(async () => [makeProfile('prorab', { full_name: 'Ali prorab' })]),
 }))
 vi.mock('@/data/estimatesRepo', async (orig) => ({ ...(await orig<typeof import('@/data/estimatesRepo')>()), listEstimates: vi.fn(async () => []), listEstimateItems: vi.fn(async () => []) }))
-vi.mock('@/data/photosRepo', () => ({ signedPhotoUrl: vi.fn(), uploadPhoto: vi.fn() }))
+vi.mock('@/data/photosRepo', async (orig) => ({ ...(await orig<typeof import('@/data/photosRepo')>()), signedPhotoUrl: vi.fn(), uploadPhoto: vi.fn() }))
 vi.mock('@/data/functions', async (orig) => ({ ...(await orig<typeof import('@/data/functions')>()), requestPhotoHash: vi.fn(async () => null) }))
 vi.mock('@/data/contractorsRepo', async (orig) => ({
   ...(await orig<typeof import('@/data/contractorsRepo')>()),
@@ -170,11 +175,183 @@ describe('/contractors — ro‘yxat, kartochkalar, balans belgilari', () => {
     expect(vi.mocked(contractorsRepo.createContractorPayment).mock.calls[0]?.[0]).toMatchObject({
       contractorId: CT_KARIM,
       agreementId: AG_GISHT,
-      objectId: null,
+      objectId: 'o-a',
       amount: '300000',
       payerId: 'p-admin',
     })
     expect(await screen.findByText(tc.paySaved('Karim aka', formatSum('300000')))).toBeInTheDocument()
+  })
+
+  it('admin: "Pul berish" — obyekt majburiy, faqat ustaning kelishuvi bor obyektlar ("Obyektsiz" yo‘q)', async () => {
+    const AG_KARIM_B = '77777777-7777-4777-8777-777777777777'
+    vi.mocked(contractorsRepo.listAgreements).mockResolvedValue([
+      makeAgreement(AG_GISHT, CT_KARIM, 'o-a', { contractor_name: 'Karim aka' }),
+      makeAgreement(AG_KARIM_B, CT_KARIM, 'o-b', { contractor_name: 'Karim aka', work_name: 'Pardevor', object_name: 'Obyekt B' }),
+      makeAgreement(AG_SUVOQ, CT_BRIGADA, 'o-b', { work_name: 'Suvoq', object_name: 'Obyekt B' }),
+    ])
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    fireEvent.click(await screen.findByRole('button', { name: tc.pay }))
+    const dialog = await screen.findByRole('dialog', { name: tc.payTitle('Karim aka') })
+    const objectSelect = within(dialog).getByLabelText(tc.object)
+    expect(within(objectSelect).getAllByRole('option').map((o) => o.textContent)).toEqual([tc.payObjectChoose, 'Obyekt A', 'Obyekt B'])
+    expect(within(dialog).queryByRole('option', { name: 'Obyektsiz' })).not.toBeInTheDocument()
+    // Kelishuv — obyekt tanlanmaguncha yopiq
+    expect(within(dialog).getByLabelText(tc.agreementChoose)).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText(tc.amount), { target: { value: '100000' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    expect(await within(dialog).findByText(tc.errObjectRequired)).toBeInTheDocument()
+    expect(contractorsRepo.createContractorPayment).not.toHaveBeenCalled()
+    fireEvent.change(objectSelect, { target: { value: 'o-b' } })
+    // Obyektdagi yagona faol kelishuv — avtomatik; ro'yxatda faqat shu obyekt kelishuvlari
+    const agreementSelect = within(dialog).getByLabelText(tc.agreementChoose)
+    expect(agreementSelect).toHaveValue(AG_KARIM_B)
+    expect(within(agreementSelect).getAllByRole('option').map((o) => o.textContent)).toEqual([tc.agreementNone, 'Pardevor'])
+    fireEvent.change(agreementSelect, { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    await waitFor(() => expect(contractorsRepo.createContractorPayment).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(contractorsRepo.createContractorPayment).mock.calls[0]?.[0]).toMatchObject({ agreementId: null, objectId: 'o-b', amount: '100000' })
+  })
+
+  it('admin: "Pul berish" — kelishuvsiz ustaga pul berilmaydi (ogohlantirish, saqlash yopiq)', async () => {
+    const CT_NEW = '88888888-8888-4888-8888-888888888888'
+    vi.mocked(contractorsRepo.listContractors).mockResolvedValue([makeContractor(CT_NEW, 'Yangi usta')])
+    vi.mocked(contractorsRepo.listAgreements).mockResolvedValue([])
+    vi.mocked(contractorsRepo.listContractorBalances).mockResolvedValue([])
+    open('admin')
+    fireEvent.click(within(await screen.findByTestId('contractor-row')).getByRole('button', { name: tc.open }))
+    fireEvent.click(await screen.findByRole('button', { name: tc.pay }))
+    const dialog = await screen.findByRole('dialog', { name: tc.payTitle('Yangi usta') })
+    expect(within(dialog).getByText(tc.payNoAgreements)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: t.common.save })).toBeDisabled()
+  })
+
+  it('admin: "Pul berish" — draft_conflict yoki maydon o‘zgarsa yangi qoralama id; aynan qayta urinish — o‘sha id', async () => {
+    const pay = vi.mocked(contractorsRepo.createContractorPayment)
+    pay
+      .mockRejectedValueOnce(new RepoError('network'))
+      .mockRejectedValueOnce(new RepoError('network'))
+      .mockRejectedValueOnce(new RepoError('draft_conflict'))
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    fireEvent.click(await screen.findByRole('button', { name: tc.pay }))
+    const dialog = await screen.findByRole('dialog', { name: tc.payTitle('Karim aka') })
+    const save = () => fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    fireEvent.change(within(dialog).getByLabelText(tc.amount), { target: { value: '300000' } })
+    save()
+    expect(await within(dialog).findByText(t.errors.network)).toBeInTheDocument()
+    // Aynan shu yozuv qayta — o'sha id (ikki marta yozilmaydi)
+    save()
+    await waitFor(() => expect(pay).toHaveBeenCalledTimes(2))
+    const id1 = pay.mock.calls[0]?.[0].id
+    expect(pay.mock.calls[1]?.[0].id).toBe(id1)
+    expect(await within(dialog).findByText(t.errors.network)).toBeInTheDocument()
+    // Summa o'zgardi — boshqa yozuv: yangi id
+    fireEvent.change(within(dialog).getByLabelText(tc.amount), { target: { value: '350000' } })
+    save()
+    await waitFor(() => expect(pay).toHaveBeenCalledTimes(3))
+    const id3 = pay.mock.calls[2]?.[0].id
+    expect(id3).not.toBe(id1)
+    expect(await within(dialog).findByText(t.errors.draft_conflict)).toBeInTheDocument()
+    // draft_conflict — o'zgarishsiz qayta bosishda ham yangi id; saqlanadi
+    save()
+    await waitFor(() => expect(pay).toHaveBeenCalledTimes(4))
+    const id4 = pay.mock.calls[3]?.[0].id
+    expect(id4).not.toBe(id3)
+    expect(id4).not.toBe(id1)
+    expect(await screen.findByText(tc.paySaved('Karim aka', formatSum('300000')))).toBeInTheDocument()
+  })
+
+  it('admin: "Ishni qabul qilish" — aynan qayta urinish o‘sha id, draft_conflict dan keyin yangi id bilan saqlanadi', async () => {
+    const accept = vi.mocked(contractorsRepo.createWorkAcceptance)
+    accept.mockRejectedValueOnce(new RepoError('network')).mockRejectedValueOnce(new RepoError('draft_conflict'))
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    await within(await screen.findByTestId('contractor-detail')).findByTestId('history-acceptance')
+    fireEvent.click(screen.getByRole('button', { name: tc.accept }))
+    const dialog = await screen.findByRole('dialog', { name: tc.acceptTitle('Karim aka') })
+    const save = () => fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    fireEvent.change(within(dialog).getByLabelText(tc.qty), { target: { value: '10' } })
+    save()
+    expect(await within(dialog).findByText(t.errors.network)).toBeInTheDocument()
+    save()
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2))
+    const id1 = accept.mock.calls[0]?.[0].id
+    expect(accept.mock.calls[1]?.[0].id).toBe(id1)
+    expect(await within(dialog).findByText(t.errors.draft_conflict)).toBeInTheDocument()
+    save()
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(3))
+    expect(accept.mock.calls[2]?.[0].id).not.toBe(id1)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: tc.acceptTitle('Karim aka') })).not.toBeInTheDocument())
+  })
+
+  it('admin: "Pul berish" — o‘tgan sana: javobi yo‘qolgan saqlash qayta yuborilsa aynan o‘sha id va vaqt', async () => {
+    const pay = vi.mocked(contractorsRepo.createContractorPayment)
+    pay.mockRejectedValueOnce(new RepoError('network'))
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    fireEvent.click(await screen.findByRole('button', { name: tc.pay }))
+    const dialog = await screen.findByRole('dialog', { name: tc.payTitle('Karim aka') })
+    fireEvent.change(within(dialog).getByLabelText(tc.amount), { target: { value: '300000' } })
+    fireEvent.change(within(dialog).getByLabelText(tc.paidAt), { target: { value: tashkentDateOf(Date.now() - 86_400_000) } })
+    fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    expect(await within(dialog).findByText(t.errors.network)).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 15))
+    fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    await waitFor(() => expect(pay).toHaveBeenCalledTimes(2))
+    const [first, second] = pay.mock.calls.map((c) => c[0])
+    expect(first?.paidAt).toEqual(expect.any(String))
+    expect(second?.id).toBe(first?.id)
+    expect(second?.paidAt).toBe(first?.paidAt)
+  })
+
+  it('admin: "Ishni qabul qilish" — o‘tgan sana: qayta urinishda aynan o‘sha id va vaqt', async () => {
+    const accept = vi.mocked(contractorsRepo.createWorkAcceptance)
+    accept.mockRejectedValueOnce(new RepoError('network'))
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    await within(await screen.findByTestId('contractor-detail')).findByTestId('history-acceptance')
+    fireEvent.click(screen.getByRole('button', { name: tc.accept }))
+    const dialog = await screen.findByRole('dialog', { name: tc.acceptTitle('Karim aka') })
+    fireEvent.change(within(dialog).getByLabelText(tc.qty), { target: { value: '10' } })
+    fireEvent.change(within(dialog).getByLabelText(tc.acceptedAt), { target: { value: tashkentDateOf(Date.now() - 86_400_000) } })
+    fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    expect(await within(dialog).findByText(t.errors.network)).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 15))
+    fireEvent.click(within(dialog).getByRole('button', { name: t.common.save }))
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2))
+    const [first, second] = accept.mock.calls.map((c) => c[0])
+    expect(first?.acceptedAt).toEqual(expect.any(String))
+    expect(second?.id).toBe(first?.id)
+    expect(second?.acceptedAt).toBe(first?.acceptedAt)
+  })
+
+  it('admin: "Kim berdi" / "Qabul qilgan" — prorab faqat yozuv obyektiga biriktirilgan bo‘lsa', async () => {
+    vi.mocked(profileDirectory.listActiveDirectory).mockResolvedValue([
+      makeProfile('prorab', { id: 'p-on', full_name: 'Obyektdagi prorab' }),
+      makeProfile('prorab', { id: 'p-off', full_name: 'Boshqa prorab' }),
+      makeProfile('buxgalter', { id: 'p-bux', full_name: 'Buxgalter Lola' }),
+      makeProfile('admin', { id: 'p-adm2', full_name: 'Ikkinchi admin' }),
+    ])
+    vi.mocked(objectMembersRepo.listObjectMembers).mockResolvedValue([
+      { id: 'm1', company_id: 'c', object_id: 'o-a', profile_id: 'p-on', created_by: null, created_at: '', updated_at: '', deleted_at: null },
+      { id: 'm2', company_id: 'c', object_id: 'o-b', profile_id: 'p-off', created_by: null, created_at: '', updated_at: '', deleted_at: null },
+    ])
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    fireEvent.click(await screen.findByRole('button', { name: tc.pay }))
+    const payDialog = await screen.findByRole('dialog', { name: tc.payTitle('Karim aka') })
+    const payer = within(payDialog).getByLabelText(tc.payer)
+    await waitFor(() => expect(within(payer).getByRole('option', { name: /Obyektdagi prorab/ })).toBeInTheDocument())
+    expect(within(payer).getByRole('option', { name: /Buxgalter Lola/ })).toBeInTheDocument()
+    expect(within(payer).getByRole('option', { name: /Ikkinchi admin/ })).toBeInTheDocument()
+    expect(within(payer).queryByRole('option', { name: /Boshqa prorab/ })).not.toBeInTheDocument()
+    fireEvent.click(within(payDialog).getByRole('button', { name: t.common.cancel }))
+    fireEvent.click(screen.getByRole('button', { name: tc.accept }))
+    const acceptDialog = await screen.findByRole('dialog', { name: tc.acceptTitle('Karim aka') })
+    const acceptor = within(acceptDialog).getByLabelText(tc.acceptedByField)
+    await waitFor(() => expect(within(acceptor).getByRole('option', { name: /Obyektdagi prorab/ })).toBeInTheDocument())
+    expect(within(acceptor).queryByRole('option', { name: /Boshqa prorab/ })).not.toBeInTheDocument()
   })
 
   it('admin: "Ishni qabul qilish" — hajm, hisoblangan summa va reja qoldig‘i, saqlash', async () => {

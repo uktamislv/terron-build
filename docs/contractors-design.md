@@ -36,15 +36,17 @@ Ustalar tizim foydalanuvchisi emas (`profiles` bilan bog'lanmaydi).
 - `rate numeric(18,2)` — trigger kelishuvdan nusxalaydi (keyin narx o'zgarsa eski qabul summasi o'zgarmaydi)
 - `amount numeric(18,2)` — trigger: `round(qty * rate, 2)`; `unit = 'ish'` bo'lsa ham shu formula (qty = 1 → rate)
 - `accepted_at timestamptz` (orqa sana qoidasi — `b_op_date` bilan bir xil: admin emaslar uchun 3 kun)
-- `accepted_by` (profil; admin emas bo'lsa = o'zi)
+- `accepted_by` (profil; admin emas bo'lsa = o'zi). Har doim: faol admin / super_admin yoki shu obyektga biriktirilgan (`object_members`) faol prorab — aks holda `contractor_accepted_by_invalid`
+- Hajm oshirilsa (tuzatish yoki admin, `qty > eski`) — kelishuv `faol` va usta faol bo'lishi shart (`contractor_agreement_closed` / `contractor_inactive`); kamaytirish va izoh — ruxsat
 - `photo_path`, `photo_sha256` (server, photo-hash navbati), geo ustunlari (`geo_lat/lng/accuracy_m/status` — kirim kabi, obyektdan uzoq bo'lsa mavjud joylashuv qoidasi)
 - `note` (≤ 500)
 
 ### `contractor_payments` — avans va to'lovlar
-- `contractor_id` (FK), `agreement_id` (ixtiyoriy, shu usta kelishuvi), `object_id` (ixtiyoriy; kelishuv berilsa — trigger kelishuvdan)
+- `contractor_id` (FK), `agreement_id` (ixtiyoriy, shu usta kelishuvi), `object_id` (**majburiy**; kelishuv berilsa — trigger kelishuvdan to'ldiradi, ikkalasi berilsa mos bo'lishi shart — `contractor_agreement_mismatch`; obyekt yo'q — `contractor_object_required`)
+- Ustaning shu obyektda o'chirilmagan (faol yoki yopilgan) kelishuvi bo'lishi shart — barcha rollar, admin ham (`contractor_not_on_object`). Kelishuvsiz to'lov tayangan yagona tirik kelishuvni o'chirib / ko'chirib bo'lmaydi (`contractor_in_use`)
 - `amount numeric(18,2) > 0`
 - `paid_at timestamptz` (orqa sana qoidasi bilan)
-- `payer_id` (kim berdi; admin emas bo'lsa = o'zi)
+- `payer_id` (kim berdi; admin emas bo'lsa = o'zi). Faol admin / super_admin / buxgalter yoki shu obyektga biriktirilgan faol prorab — aks holda `contractor_payer_invalid`
 - `payment_source`: `'podotchet' | 'firma'` — xariddagi qoida bilan bir xil (to'lovchi podotchet oluvchi bo'lsa standart `podotchet`)
 - `receipt_photo_path`, `receipt_photo_sha256` (ixtiyoriy — tilxat rasmi)
 - `note` (≤ 500)
@@ -52,7 +54,7 @@ Ustalar tizim foydalanuvchisi emas (`profiles` bilan bog'lanmaydi).
 ### Balans — `public.contractor_balances` (invoker view, RLS ostida)
 `company_id, contractor_id, object_id, accepted_total, paid_total, balance = accepted_total − paid_total`.
 - `balance > 0` — firma ustaga qarz; `= 0` — teng; `< 0` — avans qilingan ishdan ortiq.
-- Obyekt bo'yicha qatorlar (to'lovda `object_id` yo'q bo'lsa — `object_id = null` qatori). Usta bo'yicha jami — klient yig'adi yoki `object_id` siz guruhlangan ikkinchi view `contractor_totals`.
+- Obyekt bo'yicha qatorlar (`object_id` har doim bor — qabul va to'lovda majburiy). Usta bo'yicha jami — klient yig'adi yoki `object_id` siz guruhlangan ikkinchi view `contractor_totals`.
 - O'chirilganlar hisobga olinmaydi.
 
 Qoldiq/balans alohida saqlanmaydi — hisoblanadi.
@@ -68,11 +70,11 @@ Qoldiq/balans alohida saqlanmaydi — hisoblanadi.
 | Usta qo'shish / o'zgartirish | admin, buxgalter |
 | Kelishuv qo'shish / o'zgartirish | admin, buxgalter |
 | Ish qabul qilish | admin, prorab (faqat biriktirilgan obyekt, faol kelishuv) |
-| Pul berish | admin, buxgalter (istalgan obyekt), prorab (biriktirilgan obyekt, faqat o'z nomidan) |
+| Pul berish | admin, buxgalter (istalgan obyekt), prorab (biriktirilgan obyekt, faqat o'z nomidan). Hamma uchun: obyekt majburiy va ustaning shu obyektda kelishuvi bo'lishi shart |
 | Ko'rish (hammasi) | admin, direktor, buxgalter, super_admin |
 | Ko'rish (cheklangan) | prorab — biriktirilgan obyektlardagi kelishuvlar, ularning ustalari, qabullari va to'lovlari |
 
-taminotchi, omborchi, haydovchi, tekshiruvchi — ko'rmaydi. UPDATE — faqat admin bevosita; muallif `correct_entry` / `cancel_own_entry` orqali 30 daqiqa ichida (qabul va to'lov uchun). DELETE yo'q (soft delete).
+taminotchi, omborchi, haydovchi, tekshiruvchi — ko'rmaydi. Rasmlar (`photos` bucket): ish qabuli rasmi va to'lov tilxatini firma bo'yicha ko'ruvchilardan faqat admin, direktor, buxgalter, super_admin ko'radi (taminotchi — yo'q); prorab — yozuvni ko'ra olsa (biriktirilgan obyekt / o'zi); yuklagan odam — har doim. Yo'l formati boshqa jadvallar bilan bir xil (`<firma>/<yyyy>/<mm>/<uuid>.<ext>`), jadval yo'ldan emas, biriktirilgan yozuvdan aniqlanadi (`private.is_contractor_photo`). UPDATE — faqat admin bevosita; muallif `correct_entry` / `cancel_own_entry` orqali 30 daqiqa ichida (qabul va to'lov uchun). DELETE yo'q (soft delete).
 
 ## 4. Nazorat qoidalari (alerts)
 
@@ -83,6 +85,7 @@ Yangi `alert_type` qiymatlari. Har biri sof funksiya (`src/domain/contractors/`)
 3. **Takroriy qabul** — mavjud `takroriy_yozuv` (belgi): shu `created_by`, kelishuv, `qty` — `duplicate_window_minutes` ichida; rasm xeshi takrori ham (xarid / harakat / xarajat bilan birga).
 4. **`usta_ozi_qabul`** (belgi) — ishni qabul qilgan odam o'sha ustaga oxirgi 30 kunda o'zi pul bergan bo'lsa (yoki teskarisi: pul bergan odam o'sha usta ishini 30 kun ichida o'zi qabul qilgan bo'lsa). Usta + obyekt + odam bo'yicha bitta ochiq. CLAUDE.md "O'zi tekshirmagan" qoidasining ustalar uchun varianti.
 5. **O'zgartirish / o'chirish / tiklash** — `yozuv_ozgartirildi`, `yozuv_tuzatildi`, `yozuv_ochirildi`, `yozuv_tiklandi` — xarajatlardagidek (`table = 'work_acceptances' | 'contractor_payments'`).
+   Kelishuv: kamida bitta tirik qabuli bor kelishuvda `rate` yoki `planned_qty` o'zgarsa — `yozuv_ozgartirildi` (ogohlantirish), details: `table = 'contractor_agreements'`, `record_id`, `agreement_id`, `changed`, `before` / `after` (`rate`, `planned_qty`), `via = 'direct'`, `actor_profile_id`, `actor_name`, `author_id`, `author_name`, `contractor_id`, `contractor_name`, `object_id`, `object_name`, `work_name`, `unit`, `acceptances_count`, `accepted_qty`. Tizim (auth.uid() yo'q) — alert yo'q.
 6. **Boshqa nomidan** — admin `payer_id <> created_by` yoki `accepted_by <> created_by` → mavjud `xarid_boshqa_nomidan` (details `table`), o'sha odamga bildirishnoma.
 
 ## 5. Interfeys

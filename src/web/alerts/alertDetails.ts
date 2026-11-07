@@ -21,7 +21,7 @@ import type { Alert } from '@/data/types'
 import { parseDec } from '@/domain/decimal'
 import { t } from '@/i18n'
 import { formatDate, formatDateTime, formatQty, formatQtyUnit, formatSum } from '@/lib/format'
-import { contractorRecordLine, contractorRuleText, isContractorRecordAlert } from './contractorAlerts'
+import { contractorRecordLine, contractorRuleText, isContractorRecordAlert, normalizeAgreementChange } from './contractorAlerts'
 import { expenseAlertLine, expenseLimitText, isExpenseAlert } from './expenseAlerts'
 
 export { expenseAlertHref, expenseAlertLine } from './expenseAlerts'
@@ -340,7 +340,7 @@ function fieldValue(key: string, side: Record<string, unknown>, baseUnit: string
     const d = parseDec(raw)
     return d !== null ? qty(d, unit) : raw
   }
-  if (key === 'qty_base' || key === 'qty') {
+  if (key === 'qty_base' || key === 'qty' || key === 'planned_qty') {
     const d = parseDec(raw)
     return d !== null ? qty(d, baseUnit) : raw
   }
@@ -572,9 +572,10 @@ function automationText(a: Pick<Alert, 'type' | 'details' | 'base_unit'>): strin
 
 /** Ustalar yozuvi (qabul / to'lov) ogohlantirishi: "Usta: ism · ish · summa" + tur bo'yicha izoh. */
 function contractorRecordText(a: Pick<Alert, 'type' | 'details' | 'base_unit'>): string {
-  const d = a.details
+  const d = normalizeAgreementChange(a.details)
   const line = contractorRecordLine(a)
-  const what = td.deletedKinds[str(d, 'table') === 'contractor_payments' ? 'contractor_payments' : 'work_acceptances']
+  const table = str(d, 'table')
+  const what = td.deletedKinds[table === 'contractor_payments' || table === 'contractor_agreements' ? table : 'work_acceptances']
   let extra: string
   switch (a.type) {
     case 'xarid_boshqa_nomidan':

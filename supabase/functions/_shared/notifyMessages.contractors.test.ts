@@ -134,6 +134,27 @@ describe('mavjud alertlar — usta yozuvlari', () => {
         WHEN,
     )
   })
+  it('yozuv_ozgartirildi — usta kelishuvi (narx, reja hajmi; qabuli bor kelishuv)', () => {
+    const t = formatAlertMessage(
+      alert('yozuv_ozgartirildi', {
+        table: 'contractor_agreements', record_id: 'g1', agreement_id: 'g1', changed: ['planned_qty', 'rate'],
+        before: { planned_qty: 100, rate: 120000 }, after: { planned_qty: 150, rate: 130000 }, via: 'direct', reason: null,
+        actor_profile_id: 'p2', actor_name: 'Admin', author_id: 'p3', author_name: 'Buxgalter',
+        contractor_id: 'c1', contractor_name: 'Anvar brigadasi', object_id: 'o1', object_name: 'Obyekt A',
+        work_name: "G'isht terish", unit: 'm³', acceptances_count: 3, accepted_qty: 90,
+      }),
+    )
+    expect(t).toBe(
+      "✏️ <b>Usta kelishuvi o'zgartirildi</b>\nUsta Anvar brigadasi · G'isht terish · Obyekt A · qabul: 3 marta\n" +
+        `• Reja hajmi: 100 m³ → 150 m³\n• Narx: 120 000 ${SOM} → 130 000 ${SOM}\n` +
+        "O'zgartirdi: Admin (muallif: Buxgalter)\n" +
+        WHEN,
+    )
+    // bo'sh details — xato yo'q
+    expect(formatAlertMessage(alert('yozuv_ozgartirildi', { table: 'contractor_agreements' }, { object_name: null }))).toContain(
+      "<b>Usta kelishuvi o'zgartirildi</b>",
+    )
+  })
   it("yozuv_tuzatildi — to'lov (correct_entry), cancel_own_entry", () => {
     const t = formatAlertMessage(
       alert(

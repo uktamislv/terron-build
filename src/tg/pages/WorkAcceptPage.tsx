@@ -162,6 +162,8 @@ function WorkAccept({ profile }: { profile: Profile }) {
       const qtyValue = preview.qty.value
       const nowIso = new Date().toISOString()
       const draftId = draftIds.idFor(draftFingerprint([agreement.id, qtyValue]))
+      // Yozuv vaqti — shu id uchun bir marta (javobi yo'qolgan saqlash qayta yuborilsa — aynan o'sha vaqt)
+      const sentAt = draftIds.freeze(`${entryDate.choice}|${entryDate.other}`, acceptedAt)
       // Takroriy qabul — ogohlantirish, bloklamaydi (server ham belgi qo'yadi)
       if (!opts.confirmDuplicate) {
         const dup = findDuplicateEntry(
@@ -218,7 +220,7 @@ function WorkAccept({ profile }: { profile: Profile }) {
           companyId,
           agreementId: agreement.id,
           qty: qtyValue,
-          acceptedAt: acceptedAt ?? null,
+          acceptedAt: sentAt ?? null,
           photoPath,
           geo: geoFix,
           note,

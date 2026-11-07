@@ -191,6 +191,8 @@ export const SERVER_HINTS = {
   contractor_estimate_item_invalid: { showServerMessage: false },
   contractor_accepted_by_invalid: { showServerMessage: false },
   contractor_payer_invalid: { showServerMessage: false },
+  contractor_not_on_object: { showServerMessage: false },
+  contractor_object_required: { showServerMessage: false },
 } as const satisfies Record<string, { showServerMessage: boolean }>
 
 export type ServerHintCode = keyof typeof SERVER_HINTS

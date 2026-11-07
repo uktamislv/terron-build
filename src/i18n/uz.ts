@@ -232,10 +232,12 @@ export const uz = {
     contractor_agreement_closed: 'Kelishuv yopilgan — unga ish qabul qilinmaydi.',
     contractor_agreement_deleted: 'Kelishuv yoki usta o‘chirilgan.',
     contractor_agreement_not_found: 'Kelishuv topilmadi.',
-    contractor_agreement_mismatch: 'Kelishuv boshqa ustaga tegishli.',
+    contractor_agreement_mismatch: 'Kelishuv boshqa ustaga yoki boshqa obyektga tegishli.',
     contractor_estimate_item_invalid: 'Smeta qatori shu obyekt smetasidagi ish turi bo‘lishi kerak.',
-    contractor_accepted_by_invalid: 'Ishni faqat faol prorab yoki administrator qabul qiladi.',
-    contractor_payer_invalid: 'Ustaga pulni faqat faol prorab, buxgalter yoki administrator beradi.',
+    contractor_accepted_by_invalid: 'Ishni faqat faol administrator yoki shu obyektga biriktirilgan prorab qabul qiladi.',
+    contractor_payer_invalid: 'Ustaga pulni faqat faol administrator, buxgalter yoki shu obyektga biriktirilgan prorab beradi.',
+    contractor_not_on_object: 'Bu ustaning shu obyektda kelishuvi yo‘q.',
+    contractor_object_required: 'To‘lov uchun obyektni tanlang.',
     unknown:'Kutilmagan xato. Qayta urinib ko‘ring.',
   },
   auth: {
@@ -1413,6 +1415,7 @@ export const uz = {
         movements: 'Harakat',
         work_acceptances: 'Ish qabuli',
         contractor_payments: 'Ustaga to‘lov',
+        contractor_agreements: 'Usta kelishuvi',
         other: 'Yozuv',
       },
       receipt: (purchased: string, received: string, pct: string) =>
@@ -1521,6 +1524,10 @@ export const uz = {
         paid_at: 'Sana',
         agreement_id: 'Kelishuv',
         contractor_id: 'Usta',
+        planned_qty: 'Reja hajmi',
+        work_name: 'Ish turi',
+        unit: 'Birlik',
+        status: 'Holat',
       } as Record<string, string>,
       settingsChanged: (changes: string, who: string) =>
         `Sozlama o‘zgardi${changes ? `: ${changes}` : ''}${who ? ` (${who})` : ''}`,
@@ -2735,7 +2742,6 @@ export const uz = {
     paymentKind: 'Pul berildi',
     acceptedBy: (name: string) => `Qabul qildi: ${name}`,
     paidBy: (name: string) => `Berdi: ${name}`,
-    noObject: 'Obyektsiz',
     deleteConfirm: 'Yozuv o‘chirilsinmi? Balans qayta hisoblanadi; yozuv tarixda qoladi va tiklanishi mumkin.',
     entryDeleted: 'Yozuv o‘chirildi',
     // Pul berish
@@ -2758,6 +2764,8 @@ export const uz = {
     errAmountRequired: 'Summani kiriting.',
     errAmountInvalid: 'Summa noto‘g‘ri. Masalan: 500 000',
     errObjectRequired: 'Obyektni tanlang.',
+    payObjectChoose: '— obyektni tanlang —',
+    payNoAgreements: 'Bu ustaning hali kelishuvi yo‘q — pul faqat kelishuvi bor obyektga beriladi. Avval kelishuv qo‘shing.',
     // Ish qabuli
     accept: 'Ishni qabul qilish',
     acceptTitle: (name: string) => `Ishni qabul qilish: ${name}`,

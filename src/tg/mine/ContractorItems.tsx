@@ -149,7 +149,7 @@ export function ContractorDetailView({
             : [
                 { label: tm.sum, value: <span className="tabular font-semibold">{formatSum(e.row.amount)}</span> },
                 e.row.work_name ? { label: tc.agreement, value: e.row.work_name } : null,
-                { label: tm.object, value: e.row.object_name ?? tc.noObject },
+                { label: tm.object, value: e.row.object_name },
                 { label: tc.paymentSource, value: t.purchases.paymentSources[e.row.payment_source] },
                 { label: tm.time, value: <span className="tabular">{formatDateTime(e.row.paid_at)}</span> },
                 e.row.note ? { label: t.movements.note, value: <span className="whitespace-pre-wrap">{e.row.note}</span> } : null,

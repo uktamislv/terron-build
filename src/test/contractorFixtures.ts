@@ -102,7 +102,7 @@ export function makePayment(extra: Partial<ContractorPayment> = {}): ContractorP
   }
 }
 
-export function makeBalance(contractorId: string, objectId: string | null, accepted: string, paid: string, balance: string): ContractorBalanceRow {
+export function makeBalance(contractorId: string, objectId: string, accepted: string, paid: string, balance: string): ContractorBalanceRow {
   return {
     company_id: COMPANY_ID,
     contractor_id: contractorId,

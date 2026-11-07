@@ -1,24 +1,28 @@
 // Veb "Ishni qabul qilish" (admin): faol kelishuv, hajm (kelishuv birligida), hisoblangan summa va reja qoldig'i
 // (domain: workAmount, overPlan), sana, qabul qilgan (prorab / admin), ixtiyoriy rasm. Summa serverda qayta
-// hisoblanadi (kelishuv narxi bo'yicha) — bu yerda faqat ko'rsatish uchun.
+// hisoblanadi (kelishuv narxi bo'yicha) — bu yerda faqat ko'rsatish uchun. Qoralama id'si — useDraftId: muvaffaqiyatsiz
+// saqlashdan keyin maydonlar o'zgarsa yoki `draft_conflict` bo'lsa — yangi id (dialog qotib qolmaydi).
 import { useEffect, useState, type FormEvent } from 'react'
 import { useCompanyId } from '@/auth/activeCompany'
 import { useAuth } from '@/auth/authContext'
 import { Button, choiceClass, DateField, Modal, Money, Notice, SelectField, TextAreaField, TextField } from '@/components/ui'
 import { CONTRACTOR_NOTE_MAX, createWorkAcceptance } from '@/data/contractorsRepo'
+import { errorCodeOf } from '@/data/errors'
 import { requestPhotoHash } from '@/data/functions'
+import { listObjectMembers } from '@/data/objectMembersRepo'
 import { listActiveDirectory } from '@/data/profileDirectory'
-import type { Contractor, ContractorAgreement, PersonRef, WorkAcceptance } from '@/data/types'
+import type { Contractor, ContractorAgreement, ObjectMember, PersonRef, WorkAcceptance } from '@/data/types'
 import type { Dec } from '@/domain/decimal'
 import { entryDateBounds, entryDateToIso, tashkentDateOf } from '@/domain/entryDate'
 import { can, ROLES } from '@/domain/roles'
 import { t } from '@/i18n'
 import { errorText } from '@/i18n/errorText'
 import { formatSum } from '@/lib/format'
-import { uuid } from '@/lib/uuid'
 import { PhotoField } from '@/tg/entry/PhotoPicker'
+import { draftFingerprint, useDraftId } from '@/tg/entry/useDraftId'
 import { usePhotoDraft } from '@/tg/entry/usePhotoDraft'
 import { acceptancePreview } from '@/components/contractorPreview'
+import { peopleForObject } from './people'
 
 const tc = t.contractors
 const ACCEPTOR_ROLES = ROLES.filter((r) => can(r, 'accept_work') && r !== 'super_admin')
@@ -46,11 +50,12 @@ export function AcceptDialog({
   const [date, setDate] = useState(() => tashkentDateOf(Date.now()))
   const [acceptedBy, setAcceptedBy] = useState('')
   const [people, setPeople] = useState<PersonRef[]>([])
+  const [members, setMembers] = useState<ObjectMember[]>([])
   const [note, setNote] = useState('')
   const [errors, setErrors] = useState<{ agreement?: boolean; qty?: string; date?: string; acceptedBy?: boolean }>({})
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [draftId] = useState(() => uuid())
+  const draftIds = useDraftId()
   const photo = usePhotoDraft()
 
   useEffect(() => {
@@ -58,12 +63,19 @@ export function AcceptDialog({
     listActiveDirectory(ACCEPTOR_ROLES)
       .then((list) => alive && setPeople(list))
       .catch(() => undefined)
+    // Prorab — faqat kelishuv obyektiga biriktirilgan bo'lsa (server: contractor_accepted_by_invalid)
+    listObjectMembers()
+      .then((list) => alive && setMembers(list))
+      .catch(() => undefined)
     return () => {
       alive = false
     }
   }, [])
 
   const agreement = agreements.find((a) => a.id === agreementId) ?? null
+  // "Qabul qilgan": admin — hammasi; prorab — faqat kelishuv obyektiga biriktirilganlar
+  const acceptors = peopleForObject(people, members, agreement?.object_id ?? null, ['prorab'])
+  const acceptorValue = acceptors.some((p) => p.id === acceptedBy) ? acceptedBy : ''
   const preview = agreement ? acceptancePreview(agreement, acceptedQty.get(agreement.id) ?? '0', qty) : null
 
   const submit = async (e: FormEvent) => {
@@ -75,12 +87,17 @@ export function AcceptDialog({
       agreement: !agreement,
       qty: preview && !preview.qty.ok ? tc.errQty[preview.qty.reason] : undefined,
       date: acceptedAt === undefined ? (date ? t.tg.movement.errors.occurredAt : t.tg.date.errRequired) : undefined,
-      acceptedBy: foreignCompany && !acceptedBy,
+      acceptedBy: foreignCompany && !acceptorValue,
     }
     if (next.agreement || next.qty || next.date || next.acceptedBy || !agreement || !preview?.qty.ok || acceptedAt === undefined) {
       setErrors(next)
       return
     }
+    const acceptor = acceptorValue || me.id
+    // Muvaffaqiyatsiz urinishdan keyin maydon o'zgarsa — yangi id (boshqa yozuv)
+    const draftId = draftIds.idFor(draftFingerprint([agreement.id, preview.qty.value, date, acceptor, note.trim()]))
+    // Yozuv vaqti — shu id uchun bir marta (javobi yo'qolgan saqlash qayta yuborilsa — aynan o'sha vaqt)
+    const sentAt = draftIds.freeze(date, acceptedAt)
     setSaving(true)
     setSaveError(null)
     try {
@@ -90,14 +107,16 @@ export function AcceptDialog({
         companyId,
         agreementId: agreement.id,
         qty: preview.qty.value,
-        acceptedAt,
-        acceptedBy: acceptedBy || me.id,
+        acceptedAt: sentAt,
+        acceptedBy: acceptor,
         photoPath,
         note,
       })
       if (photoPath) void requestPhotoHash('work_acceptances', saved.id)
       onSaved(saved)
     } catch (err) {
+      // Shu id bilan boshqa yozuv saqlangan — keyingi urinish yangi id bilan
+      if (errorCodeOf(err) === 'draft_conflict') draftIds.renew()
       if (!photo.handleSaveError(err)) setSaveError(errorText(err))
     } finally {
       setSaving(false)
@@ -194,12 +213,12 @@ export function AcceptDialog({
           />
           <SelectField
             label={tc.acceptedByField}
-            value={acceptedBy}
+            value={acceptorValue}
             error={errors.acceptedBy ? tc.payerRequired : null}
             onChange={setAcceptedBy}
           >
             <option value="">{foreignCompany ? tc.payerChoose : tc.payerMe}</option>
-            {people
+            {acceptors
               .filter((p) => p.id !== me?.id)
               .map((p) => (
                 <option key={p.id} value={p.id}>

@@ -188,8 +188,9 @@ create table public.contractor_payments (
   company_id           uuid not null references public.companies (id),
   contractor_id        uuid not null,
   agreement_id         uuid,
-  -- kelishuv berilsa — b_contractor_guard kelishuvdan
-  object_id            uuid,
+  -- majburiy; kelishuv berilsa — b_contractor_guard kelishuvdan (ikkalasi berilsa mos bo'lishi shart).
+  -- Ustaning shu obyektda o'chirilmagan kelishuvi bo'lishi shart (contractor_not_on_object).
+  object_id            uuid not null,
   amount               numeric(18,2) not null constraint contractor_payments_amount_check check (amount > 0),
   paid_at              timestamptz not null default now(),
   payer_id             uuid not null,
@@ -398,7 +399,8 @@ create policy contractor_payments_select_own_deleted on public.contractor_paymen
     and not (select private.is_blind_counter())
   );
 -- admin / super_admin — istalgan to'lovchi nomidan; buxgalter — o'z nomidan, istalgan obyekt;
--- prorab — o'z nomidan, faqat biriktirilgan obyekt (obyekt majburiy — kelishuvdan yoki bevosita).
+-- prorab — o'z nomidan, faqat biriktirilgan obyekt. Obyekt majburiy (kelishuvdan yoki bevosita),
+-- ustaning shu obyektda kelishuvi bo'lishi shart — b_contractor_guard (barcha rollar).
 create policy contractor_payments_insert on public.contractor_payments
   for insert to authenticated
   with check (
@@ -408,10 +410,9 @@ create policy contractor_payments_insert on public.contractor_payments
     and ((select private.has_role('super_admin', 'admin'))
          or ((select private.has_role('buxgalter'))
              and payer_id = (select private.my_profile_id())
-             and (object_id is null or private.can_access_object(object_id)))
+             and private.can_access_object(object_id))
          or ((select private.has_role('prorab'))
              and payer_id = (select private.my_profile_id())
-             and object_id is not null
              and private.can_access_object(object_id)))
   );
 create policy contractor_payments_update on public.contractor_payments
@@ -492,7 +493,8 @@ revoke execute on function private.tg_contractors_guard() from public, anon;
 
 -- Kelishuv: matnlar btrim; usta tirik va faol (yangi / usta almashsa / tiklash — tirik);
 -- smeta qatori — shu firma, shu obyekt smetasi, item_type = 'ish'; qabul yoki to'lovi bor
--- kelishuvning ustasi / obyekti o'zgarmaydi va u o'chirilmaydi.
+-- kelishuvning (yoki shu usta + obyektdagi yagona tirik kelishuv bo'lib, u yerda to'lov bor
+-- bo'lsa) ustasi / obyekti o'zgarmaydi va u o'chirilmaydi.
 create function private.tg_contractor_agreements_guard()
 returns trigger
 language plpgsql
@@ -516,7 +518,14 @@ begin
       v_used := exists (select 1 from public.work_acceptances w
                          where w.company_id = old.company_id and w.agreement_id = old.id and w.deleted_at is null)
              or exists (select 1 from public.contractor_payments p
-                         where p.company_id = old.company_id and p.agreement_id = old.id and p.deleted_at is null);
+                         where p.company_id = old.company_id and p.agreement_id = old.id and p.deleted_at is null)
+             -- kelishuvsiz to'lov shu usta + obyektdagi yagona tirik kelishuvga tayanadi
+             or (exists (select 1 from public.contractor_payments p
+                          where p.company_id = old.company_id and p.contractor_id = old.contractor_id
+                            and p.object_id = old.object_id and p.deleted_at is null)
+                 and not exists (select 1 from public.contractor_agreements a2
+                                  where a2.company_id = old.company_id and a2.contractor_id = old.contractor_id
+                                    and a2.object_id = old.object_id and a2.deleted_at is null and a2.id <> old.id));
       if v_used then
         raise exception 'Kelishuv bo''yicha qabul yoki to''lov bor — ustasi va obyektini o''zgartirib yoki o''chirib bo''lmaydi (kelishuvni yoping)'
           using errcode = '55000', hint = 'contractor_in_use';
@@ -557,10 +566,36 @@ end;
 $$;
 revoke execute on function private.tg_contractor_agreements_guard() from public, anon;
 
+-- Usta yozuvidagi odam (qabul qiluvchi / to'lovchi): faol profil va roli p_wide_roles da (istalgan
+-- obyekt) yoki shu obyektga biriktirilgan (object_members, o'chirilmagan) faol prorab.
+create function private.contractor_actor_ok(p_company_id uuid, p_profile_id uuid, p_object_id uuid, p_wide_roles text[])
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles pr
+     where pr.company_id = p_company_id
+       and pr.id = p_profile_id
+       and pr.deleted_at is null
+       and pr.is_active
+       and (pr.role::text = any (p_wide_roles)
+            or (pr.role::text = 'prorab'
+                and exists (select 1 from public.object_members m
+                             where m.company_id = p_company_id
+                               and m.object_id = p_object_id
+                               and m.profile_id = pr.id
+                               and m.deleted_at is null))))
+$$;
+revoke execute on function private.contractor_actor_ok(uuid, uuid, uuid, text[]) from public, anon, authenticated;
+
 -- Ish qabuli: contractor_id, object_id, rate — kelishuvdan (INSERT yoki kelishuv almashsa),
 -- aks holda eski qiymat; amount = round(qty * rate, 2). Yangi / kelishuv almashsa — kelishuv faol,
--- usta faol; tiklash — kelishuv va usta o'chirilmagan. accepted_by: admin emas — o'zi; admin —
--- faol admin yoki prorab.
+-- usta faol; hajm oshirilsa ham (UPDATE, qty > eski) — kelishuv faol, usta faol; tiklash —
+-- kelishuv va usta o'chirilmagan. accepted_by: admin emas — o'zi; har doim — faol admin /
+-- super_admin yoki shu obyektga biriktirilgan faol prorab (contractor_accepted_by_invalid).
 create function private.tg_work_acceptances_guard()
 returns trigger
 language plpgsql
@@ -573,6 +608,7 @@ declare
   v_me      uuid := private.my_profile_id();
   v_revived boolean := false;
   v_change  boolean;
+  v_grow    boolean;
   v_ag      record;
 begin
   new.note := nullif(btrim(new.note), '');
@@ -584,7 +620,10 @@ begin
   end if;
   v_change := tg_op = 'INSERT' or new.agreement_id is distinct from old.agreement_id;
 
-  if v_change or v_revived then
+  -- hajm oshirilsa (tuzatish / admin) — kelishuv faol va usta faol bo'lishi shart (yangi qabul kabi)
+  v_grow := tg_op = 'UPDATE' and not v_change and new.deleted_at is null and new.qty > old.qty;
+
+  if v_change or v_revived or v_grow then
     select a.contractor_id, a.object_id, a.rate, a.status, a.deleted_at,
            c.is_active as c_active, c.deleted_at as c_deleted
       into v_ag
@@ -602,7 +641,7 @@ begin
     end if;
   end if;
 
-  if v_change then
+  if v_change or v_grow then
     if new.deleted_at is null and v_ag.status = 'yopilgan' then
       raise exception 'Kelishuv yopilgan — unga ish qabul qilinmaydi'
         using errcode = 'P0001', hint = 'contractor_agreement_closed';
@@ -611,6 +650,9 @@ begin
       raise exception 'Usta nofaol — unga ish qabul qilinmaydi'
         using errcode = 'P0001', hint = 'contractor_inactive';
     end if;
+  end if;
+
+  if v_change then
     new.contractor_id := v_ag.contractor_id;
     new.object_id     := v_ag.object_id;
     new.rate          := v_ag.rate;
@@ -631,18 +673,20 @@ begin
     new.accepted_by := old.accepted_by;
   end if;
 
-  if v_user and v_admin and new.deleted_at is null
-     and new.accepted_by is distinct from new.created_by
-     and (tg_op = 'INSERT' or new.accepted_by is distinct from old.accepted_by)
+  -- Qabul qiluvchi: faol admin / super_admin yoki shu obyektga biriktirilgan faol prorab.
+  -- O'zi uchun kiritsa — RLS (work_acceptances_insert) tekshiradi; bu yerda — boshqa odam nomidan
+  -- yoki obyekt almashganda (admin).
+  if v_user and new.deleted_at is null
+     and new.accepted_by is distinct from v_me
+     -- INSERT: accepted_by = created_by ≠ o'zi — RLS (created_by = o'zi) rad etadi (42501)
+     and (tg_op = 'UPDATE' or new.accepted_by is distinct from new.created_by)
+     and (tg_op = 'INSERT'
+          or new.accepted_by is distinct from old.accepted_by
+          or new.object_id is distinct from old.object_id)
      and exists (select 1 from public.profiles pr where pr.company_id = new.company_id and pr.id = new.accepted_by)
-     and not exists (
-       select 1 from public.profiles pr
-        where pr.company_id = new.company_id
-          and pr.id = new.accepted_by
-          and pr.deleted_at is null
-          and pr.is_active
-          and pr.role in ('admin', 'prorab')) then
-    raise exception 'Ishni faqat faol prorab yoki administrator qabul qiladi'
+     and not private.contractor_actor_ok(new.company_id, new.accepted_by, new.object_id,
+                                         array['super_admin', 'admin']) then
+    raise exception 'Ishni faqat faol administrator yoki shu obyektga biriktirilgan prorab qabul qiladi'
       using errcode = '23514', hint = 'contractor_accepted_by_invalid';
   end if;
   return new;
@@ -650,8 +694,10 @@ end;
 $$;
 revoke execute on function private.tg_work_acceptances_guard() from public, anon;
 
--- To'lov: kelishuv berilsa — usta mos (bo'sh bo'lsa kelishuvdan), obyekt kelishuvdan;
--- yangi / usta yoki kelishuv almashsa / tiklash — kelishuv va usta o'chirilmagan.
+-- To'lov: kelishuv berilsa — usta mos (bo'sh bo'lsa kelishuvdan), obyekt kelishuvdan (klient
+-- obyektni o'zi bersa — mos bo'lishi shart); obyekt majburiy. Yangi / usta, kelishuv yoki obyekt
+-- almashsa / tiklash — kelishuv va usta o'chirilmagan va ustaning shu obyektda o'chirilmagan
+-- (faol yoki yopilgan) kelishuvi bor (contractor_not_on_object) — barcha rollar, tizim ham.
 create function private.tg_contractor_payments_guard()
 returns trigger
 language plpgsql
@@ -661,6 +707,7 @@ as $$
 declare
   v_revived boolean := false;
   v_change  boolean;
+  v_obj_set boolean;
   v_ag      record;
   v_deleted timestamptz;
 begin
@@ -672,7 +719,10 @@ begin
     v_revived := old.deleted_at is not null and new.deleted_at is null;
   end if;
   v_change := tg_op = 'INSERT' or new.agreement_id is distinct from old.agreement_id
-              or new.contractor_id is distinct from old.contractor_id;
+              or new.contractor_id is distinct from old.contractor_id
+              or new.object_id is distinct from old.object_id;
+  -- obyektni klient o'zi berdi (INSERT da qiymat bor yoki UPDATE da o'zgartirildi)
+  v_obj_set := new.object_id is not null and (tg_op = 'INSERT' or new.object_id is distinct from old.object_id);
 
   if new.agreement_id is not null then
     select a.contractor_id, a.object_id, a.deleted_at into v_ag
@@ -693,7 +743,16 @@ begin
       raise exception 'Kelishuv boshqa ustaga tegishli'
         using errcode = '23514', hint = 'contractor_agreement_mismatch';
     end if;
+    if v_obj_set and new.object_id is distinct from v_ag.object_id then
+      raise exception 'Kelishuv boshqa obyektga tegishli'
+        using errcode = '23514', hint = 'contractor_agreement_mismatch';
+    end if;
     new.object_id := v_ag.object_id;
+  end if;
+
+  if new.object_id is null then
+    raise exception 'To''lov uchun obyektni tanlang'
+      using errcode = '23502', hint = 'contractor_object_required';
   end if;
 
   if new.deleted_at is null and (v_change or v_revived) then
@@ -705,6 +764,21 @@ begin
       raise exception 'Usta o''chirilgan'
         using errcode = 'P0001', hint = 'contractor_inactive';
     end if;
+    -- topilmasa — kompozit FK (23503)
+    if found then
+      perform 1
+         from public.contractor_agreements a
+        where a.company_id = new.company_id
+          and a.contractor_id = new.contractor_id
+          and a.object_id = new.object_id
+          and a.deleted_at is null
+        limit 1
+          for share;
+      if not found then
+        raise exception 'Bu ustaning shu obyektda kelishuvi yo''q'
+          using errcode = '23514', hint = 'contractor_not_on_object';
+      end if;
+    end if;
   end if;
   return new;
 end;
@@ -712,7 +786,8 @@ $$;
 revoke execute on function private.tg_contractor_payments_guard() from public, anon;
 
 -- To'lovchi va to'lov manbai (tg_expenses_payer_guard — 20261112000001_audit3_fixes.sql D11 —
--- bilan bir xil qoida; to'lovchi rollari: admin, buxgalter, prorab). payer_id bo'sh — o'zi.
+-- bilan bir xil qoida; to'lovchi: faol admin, super_admin, buxgalter yoki shu obyektga biriktirilgan
+-- prorab — contractor_actor_ok). payer_id bo'sh — o'zi.
 create function private.tg_contractor_payments_payer_guard()
 returns trigger
 language plpgsql
@@ -728,19 +803,20 @@ begin
     new.payer_id := coalesce(private.my_profile_id(), new.created_by);
   end if;
 
+  -- To'lovchi: faol admin / super_admin / buxgalter (istalgan obyekt) yoki shu obyektga
+  -- biriktirilgan faol prorab. O'zi to'lasa — RLS (contractor_payments_insert) tekshiradi; bu
+  -- yerda — boshqa odam nomidan yoki obyekt almashganda (admin).
   if v_user and new.deleted_at is null
-     and private.has_role('super_admin', 'admin')
-     and new.payer_id is distinct from new.created_by
-     and (tg_op = 'INSERT' or new.payer_id is distinct from old.payer_id)
+     and new.payer_id is distinct from private.my_profile_id()
+     -- INSERT: payer_id = created_by ≠ o'zi — RLS (created_by = o'zi) rad etadi (42501)
+     and (tg_op = 'UPDATE' or new.payer_id is distinct from new.created_by)
+     and (tg_op = 'INSERT'
+          or new.payer_id is distinct from old.payer_id
+          or new.object_id is distinct from old.object_id)
      and exists (select 1 from public.profiles pr where pr.company_id = new.company_id and pr.id = new.payer_id)
-     and not exists (
-       select 1 from public.profiles pr
-        where pr.company_id = new.company_id
-          and pr.id = new.payer_id
-          and pr.deleted_at is null
-          and pr.is_active
-          and pr.role in ('prorab', 'admin', 'buxgalter')) then
-    raise exception 'Ustaga pulni faqat faol prorab, buxgalter yoki administrator beradi'
+     and not private.contractor_actor_ok(new.company_id, new.payer_id, new.object_id,
+                                         array['super_admin', 'admin', 'buxgalter']) then
+    raise exception 'Ustaga pulni faqat faol administrator, buxgalter yoki shu obyektga biriktirilgan prorab beradi'
       using errcode = '23514', hint = 'contractor_payer_invalid';
   end if;
 
@@ -829,7 +905,7 @@ as $$
 $$;
 revoke execute on function private.contractor_alert_extra(text, jsonb) from public, anon, authenticated;
 
--- (1) usta_avans_ortiq (ogohlantirish): usta + obyekt (null — obyektsiz to'lovlar) bo'yicha
+-- (1) usta_avans_ortiq (ogohlantirish): usta + obyekt (to'lov va qabulda obyekt majburiy) bo'yicha
 --   advance = paid − accepted > companies.contractor_advance_limit. Bitta ochiq; ochiq bo'lsa
 --   details yangilanadi; advance ≤ limit — within_threshold. Admin qo'lda yopgan alert: shu limit
 --   va advance ≤ yopilgandagi advance bo'lsa qayta ochilmaydi.
@@ -849,21 +925,21 @@ declare
   v_alert    public.alerts%rowtype;
   v_det      jsonb;
 begin
-  if p_company_id is null or p_contractor_id is null then
+  if p_company_id is null or p_contractor_id is null or p_object_id is null then
     return;
   end if;
-  perform private.alert_lock('usta_avans_ortiq:' || p_contractor_id::text || ':' || coalesce(p_object_id::text, '-'));
+  perform private.alert_lock('usta_avans_ortiq:' || p_contractor_id::text || ':' || p_object_id::text);
 
   select c.contractor_advance_limit into v_limit from public.companies c where c.id = p_company_id;
   select coalesce(sum(p.amount), 0)::numeric(18,2) into v_paid
     from public.contractor_payments p
    where p.company_id = p_company_id and p.contractor_id = p_contractor_id
-     and p.object_id is not distinct from p_object_id
+     and p.object_id = p_object_id
      and p.deleted_at is null;
   select coalesce(sum(w.amount), 0)::numeric(18,2) into v_accepted
     from public.work_acceptances w
    where w.company_id = p_company_id and w.contractor_id = p_contractor_id
-     and w.object_id is not distinct from p_object_id
+     and w.object_id = p_object_id
      and w.deleted_at is null;
   v_over := (v_paid - v_accepted)::numeric(18,2);
 
@@ -872,7 +948,7 @@ begin
    where a.company_id = p_company_id
      and a.details ? 'contractor_id'
      and (a.details ->> 'contractor_id') = p_contractor_id::text
-     and (a.details ->> 'object_id') is not distinct from p_object_id::text
+     and (a.details ->> 'object_id') = p_object_id::text
      and a.type::text = 'usta_avans_ortiq'
      and a.status in ('yangi', 'korildi')
      and a.deleted_at is null
@@ -909,7 +985,7 @@ begin
      where a.company_id = p_company_id
        and a.details ? 'contractor_id'
        and (a.details ->> 'contractor_id') = p_contractor_id::text
-       and (a.details ->> 'object_id') is not distinct from p_object_id::text
+       and (a.details ->> 'object_id') = p_object_id::text
        and a.type::text = 'usta_avans_ortiq'
        and a.status = 'yopildi'
        and a.deleted_at is null
@@ -1379,6 +1455,86 @@ end;
 $$;
 revoke execute on function private.tg_contractor_agreements_rules() from public, anon;
 
+-- (5) Kelishuv narxi (rate) yoki reja hajmi (planned_qty) o'zgardi va kelishuvda kamida bitta
+--   tirik qabul bor → yozuv_ozgartirildi (ogohlantirish). Shakl — tg_posted_change_alert bilan
+--   bir xil (table, record_id, changed, before, after, via, actor_*, author_*) + usta konteksti.
+--   Eski qabullar summasi o'zgarmaydi (rate qabulga nusxalangan), lekin keyingi qabullar va reja
+--   nazorati o'zgaradi — shuning uchun direktor / admin bilishi kerak. Tizim (auth.uid() yo'q) —
+--   alert yo'q (boshqa yozuv_ozgartirildi kabi).
+--   details: table = 'contractor_agreements', record_id, agreement_id, changed, before, after,
+--            via = 'direct', reason, actor_profile_id, actor_name, author_id, author_name,
+--            contractor_id, contractor_name, object_id, object_name, work_name, unit,
+--            acceptances_count, accepted_qty.
+create function private.tg_contractor_agreement_change_alert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me      uuid := private.my_profile_id();
+  v_changed text[] := '{}';
+  v_before  jsonb := '{}'::jsonb;
+  v_after   jsonb := '{}'::jsonb;
+  v_count   integer;
+  v_qty     numeric(20,6);
+begin
+  if auth.uid() is null or old.deleted_at is not null or new.deleted_at is not null then
+    return null;
+  end if;
+  if new.planned_qty is distinct from old.planned_qty then
+    v_changed := array_append(v_changed, 'planned_qty');
+    v_before  := v_before || jsonb_build_object('planned_qty', old.planned_qty);
+    v_after   := v_after  || jsonb_build_object('planned_qty', new.planned_qty);
+  end if;
+  if new.rate is distinct from old.rate then
+    v_changed := array_append(v_changed, 'rate');
+    v_before  := v_before || jsonb_build_object('rate', old.rate);
+    v_after   := v_after  || jsonb_build_object('rate', new.rate);
+  end if;
+  if cardinality(v_changed) = 0 then
+    return null;
+  end if;
+
+  select count(*)::integer, coalesce(sum(w.qty), 0)::numeric(20,6)
+    into v_count, v_qty
+    from public.work_acceptances w
+   where w.company_id = new.company_id and w.agreement_id = new.id and w.deleted_at is null;
+  if v_count = 0 then
+    return null;
+  end if;
+
+  insert into public.alerts (company_id, type, severity, object_id, details)
+  values (new.company_id, 'yozuv_ozgartirildi', 'ogohlantirish', new.object_id,
+          jsonb_build_object(
+            'table',             'contractor_agreements',
+            'record_id',         new.id,
+            'agreement_id',      new.id,
+            'changed',           to_jsonb(v_changed),
+            'before',            v_before,
+            'after',             v_after,
+            'via',               'direct',
+            'reason',            null,
+            'actor_profile_id',  v_me,
+            'actor_name',        (select p.full_name from public.profiles p where p.id = v_me),
+            'author_id',         new.created_by,
+            'author_name',       (select p.full_name from public.profiles p
+                                   where p.company_id = new.company_id and p.id = new.created_by),
+            'contractor_id',     new.contractor_id,
+            'contractor_name',   (select c.name from public.contractors c
+                                   where c.company_id = new.company_id and c.id = new.contractor_id),
+            'object_id',         new.object_id,
+            'object_name',       (select o.name from public.objects o
+                                   where o.company_id = new.company_id and o.id = new.object_id),
+            'work_name',         new.work_name,
+            'unit',              new.unit,
+            'acceptances_count', v_count,
+            'accepted_qty',      v_qty));
+  return null;
+end;
+$$;
+revoke execute on function private.tg_contractor_agreement_change_alert() from public, anon;
+
 -- Firma: avans chegarasi yoki farq chegarasi (receipt_mismatch_pct) o'zgarsa — usta qoidalari
 -- qayta baholanadi (faollik bor juftlar / rejali kelishuvlar va ochiq alertlar).
 create function private.tg_companies_contractor_reeval()
@@ -1532,6 +1688,9 @@ create trigger zz_agreement_rules after update on public.contractor_agreements
                      or old.work_name is distinct from new.work_name
                      or old.unit is distinct from new.unit)
   execute function private.tg_contractor_agreements_rules();
+create trigger zz_posted_change after update on public.contractor_agreements
+  for each row when (old.rate is distinct from new.rate or old.planned_qty is distinct from new.planned_qty)
+  execute function private.tg_contractor_agreement_change_alert();
 
 create trigger a_block_delete before delete on public.work_acceptances
   for each row execute function private.tg_block_delete();
@@ -1675,7 +1834,7 @@ select l.company_id,
 
 comment on view public.contractor_balances is
   'Usta + obyekt bo''yicha: balance = accepted_total − paid_total (> 0 — firma ustaga qarz, < 0 — avans '
-  'qilingan ishdan ortiq). Obyektsiz to''lovlar — object_id = null qatori. O''chirilganlar hisobga olinmaydi.';
+  'qilingan ishdan ortiq). To''lov va qabulda obyekt majburiy (object_id har doim bor). O''chirilganlar hisobga olinmaydi.';
 
 create view public.contractor_totals
 with (security_invoker = true)
@@ -2658,8 +2817,7 @@ begin
                                             and (v_new_obj is null or private.can_access_object(v_new_obj)))))
        or (p_table = 'work_acceptances' and not (private.has_role('prorab') and private.can_access_object(v_object)))
        or (p_table = 'contractor_payments' and not (private.has_role('buxgalter')
-                                                   or (private.has_role('prorab') and v_object is not null
-                                                       and private.can_access_object(v_object)))) then
+                                                   or (private.has_role('prorab') and private.can_access_object(v_object)))) then
       raise exception 'Bu yozuvni tuzatishga ruxsat yo''q'
         using errcode = '42501', hint = 'correct_forbidden';
     end if;
@@ -3307,7 +3465,27 @@ begin
 end;
 $$;
 
--- Manba: 20261112000001_audit3_fixes.sql:159
+-- Ustalar yozuviga (ish qabuli rasmi / to'lov tilxati) biriktirilgan rasm — o'chirilganlari ham.
+-- Yo'l formati barcha jadvallarda bir xil (<firma>/<yyyy>/<mm>/<uuid>.<ext>), shuning uchun
+-- jadval yo'ldan emas, biriktirilgan yozuvdan aniqlanadi (photo_path indekslari bor). RLS'siz
+-- (security definer): firma bo'yicha ko'ruvchi (taminotchi) uchun ham to'g'ri javob beradi.
+create function private.is_contractor_photo(p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.work_acceptances w where w.photo_path = p_name)
+      or exists (select 1 from public.contractor_payments cp where cp.receipt_photo_path = p_name)
+$$;
+revoke execute on function private.is_contractor_photo(text) from public, anon;
+grant execute on function private.is_contractor_photo(text) to authenticated, service_role;
+
+-- Manba: 20261112000001_audit3_fixes.sql:159. Ustalar (L4): firma bo'yicha ko'ruvchi
+-- (is_company_wide — taminotchi ham) ustalar rasmini faqat ustalar bo'limini ko'ra olsa
+-- (is_contractor_viewer) ko'radi; prorab — RLS orqali (biriktirilgan obyekt / o'z yozuvi);
+-- yuklagan odam — har doim. Boshqa jadvallar rasmi — o'zgarishsiz.
 drop policy photos_select on storage.objects;
 create policy photos_select on storage.objects
   for select to authenticated
@@ -3327,7 +3505,9 @@ create policy photos_select on storage.objects
                 or (
                   not (select private.is_blind_counter())
                   and (
-                    (select private.is_company_wide())
+                    ((select private.is_company_wide())
+                     and ((select private.is_contractor_viewer())
+                          or not private.is_contractor_photo(objects.name)))
                     or exists (select 1 from public.movements m where m.photo_path = objects.name)
                     or exists (select 1 from public.purchases p where p.receipt_photo_path = objects.name)
                     or exists (select 1 from public.expenses e where e.receipt_photo_path = objects.name)

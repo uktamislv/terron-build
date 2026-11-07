@@ -595,7 +595,8 @@ function MaterialPurchase({
             sellerTin: receipt.lookup?.sellerTin ?? null,
           }
         : null
-      const purchasedAt = receiptDate ?? chosenDate ?? null
+      // Tanlangan sana vaqti — shu id uchun bir marta (javobi yo'qolgan saqlash qayta yuborilsa — aynan o'sha vaqt)
+      const purchasedAt = receiptDate ?? draftIds.freeze(`${entryDate.choice}|${entryDate.other}`, chosenDate) ?? null
       const done = (row: Purchase, recovered: boolean, supplierId: string | null) => {
         lostSave.clear()
         haptic.success()
