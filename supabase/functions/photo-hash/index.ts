@@ -7,6 +7,7 @@
 
 import {
   MAX_PHOTO_BYTES,
+  PHOTO_COLUMNS,
   PHOTO_TABLES,
   authorizeSweep,
   createUserLimiter,
@@ -23,8 +24,8 @@ import { json, log, preflight, readJson } from '../_shared/http.ts'
 import { activeProfileByAuthUserId, getAdminClient, getAuthUserIdFromJwt } from '../_shared/supabaseAdmin.ts'
 
 const PHOTO_BUCKET = 'photos'
-const PATH_COLUMN: Record<PhotoTable, string> = { movements: 'photo_path', purchases: 'receipt_photo_path', expenses: 'receipt_photo_path' }
-const SHA_COLUMN: Record<PhotoTable, string> = { movements: 'photo_sha256', purchases: 'receipt_photo_sha256', expenses: 'receipt_photo_sha256' }
+const PATH_COLUMN = (t: PhotoTable): string => PHOTO_COLUMNS[t].path
+const SHA_COLUMN = (t: PhotoTable): string => PHOTO_COLUMNS[t].sha
 
 async function downloadPhoto(path: string): Promise<DownloadResult> {
   const { data, error } = await getAdminClient().storage.from(PHOTO_BUCKET).download(path)
@@ -46,7 +47,7 @@ async function hasDuplicate(companyId: string, table: PhotoTable, id: string, sh
       .from(t)
       .select('id', { count: 'exact', head: true })
       .eq('company_id', companyId)
-      .eq(SHA_COLUMN[t], sha256)
+      .eq(SHA_COLUMN(t), sha256)
       .is('deleted_at', null)
     if (t === table) q = q.neq('id', id)
     const { count, error } = await q
@@ -117,7 +118,7 @@ const userDeps: PhotoHashDeps = {
     return p === null ? null : { id: p.id, company_id: p.company_id, role: p.role }
   },
   loadRow: async (table, id) => {
-    const col = PATH_COLUMN[table]
+    const col = PATH_COLUMN(table)
     const { data, error } = await getAdminClient()
       .from(table)
       .select(`company_id, created_by, deleted_at, ${col}`)

@@ -48,6 +48,11 @@ export const MATRIX_TABLES = [
   // 20261111000001_expenses
   'expense_categories',
   'expenses',
+  // 20261115000001_contractors
+  'contractors',
+  'contractor_agreements',
+  'work_acceptances',
+  'contractor_payments',
 ] as const
 export type MatrixTable = (typeof MATRIX_TABLES)[number]
 
@@ -74,6 +79,9 @@ export const ACTION_ROLES: Record<Action, readonly Role[]> = {
   manage_estimates: [...ADMINS, 'buxgalter'],
   create_expense: [...ADMINS, 'buxgalter', 'taminotchi', 'prorab', 'haydovchi'],
   manage_expense_categories: ADMINS,
+  manage_contractors: [...ADMINS, 'buxgalter'],
+  accept_work: [...ADMINS, 'prorab'],
+  pay_contractor: [...ADMINS, 'buxgalter', 'prorab'],
 }
 
 /**
@@ -106,6 +114,12 @@ export const TABLE_INSERT: Record<MatrixTable, readonly Role[]> = {
   expense_categories: ADMINS,
   // payer_id = o'zi; obj1 — prorab, haydovchi a'zo
   expenses: [...ADMINS, 'buxgalter', 'taminotchi', 'prorab', 'haydovchi'],
+  contractors: [...ADMINS, 'buxgalter'],
+  contractor_agreements: [...ADMINS, 'buxgalter'],
+  // accepted_by = o'zi; obj1 — prorab a'zo
+  work_acceptances: [...ADMINS, 'prorab'],
+  // payer_id = o'zi; prorab — a'zo obyekt (kelishuvdan)
+  contractor_payments: [...ADMINS, 'buxgalter', 'prorab'],
 }
 
 /** Jadvaldagi namunaviy qatorni to'g'ridan-to'g'ri UPDATE (RLS + ustun grantlari). */
@@ -135,6 +149,10 @@ export const TABLE_UPDATE: Record<MatrixTable, readonly Role[]> = {
   expense_categories: ADMINS,
   // muallif — faqat correct_entry / cancel_own_entry orqali
   expenses: ADMINS,
+  contractors: [...ADMINS, 'buxgalter'],
+  contractor_agreements: [...ADMINS, 'buxgalter'],
+  work_acceptances: ADMINS,
+  contractor_payments: ADMINS,
 }
 
 /**
@@ -190,6 +208,9 @@ export const ACTION_SOURCE: Record<Action, ActionSource> = {
   manage_estimates: { kind: 'update', table: 'estimates' },
   create_expense: { kind: 'insert', table: 'expenses' },
   manage_expense_categories: { kind: 'insert', table: 'expense_categories' },
+  manage_contractors: { kind: 'insert', table: 'contractors' },
+  accept_work: { kind: 'insert', table: 'work_acceptances' },
+  pay_contractor: { kind: 'insert', table: 'contractor_payments' },
 }
 
 /** RPC / trigger ichidagi rol tekshiruvi — role_matrix.sql.test.ts haqiqiy chaqiruv bilan tekshiradi. */

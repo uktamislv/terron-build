@@ -113,10 +113,10 @@ describe('companyScope', () => {
     expect(companyFilters()[0]).toEqual(['eq', 'company_id', 'c2'])
   })
 
-  it('podotchet tarixi: uchala manba (berilgan, xarid, xarajat) faol firma bo‘yicha', async () => {
+  it('podotchet tarixi: to‘rtala manba (berilgan, xarid, xarajat, ustaga to‘lov) faol firma bo‘yicha', async () => {
     setCompanyScope('c2')
     await listCashHistory()
-    expect(companyFilters()).toHaveLength(3)
+    expect(companyFilters()).toHaveLength(4)
   })
 })
 

@@ -29,6 +29,7 @@ const MaterialsPage = page(() => import('@/web/pages/MaterialsPage'), 'Materials
 const MovementsPage = page(() => import('@/web/pages/MovementsPage'), 'MovementsPage')
 const PurchasesPage = page(() => import('@/web/pages/PurchasesPage'), 'PurchasesPage')
 const CashPage = page(() => import('@/web/pages/CashPage'), 'CashPage')
+const ContractorsPage = page(() => import('@/web/pages/ContractorsPage'), 'ContractorsPage')
 const EstimatesPage = page(() => import('@/web/pages/EstimatesPage'), 'EstimatesPage')
 const RequestsPage = page(() => import('@/web/pages/RequestsPage'), 'RequestsPage')
 const AlertsPage = page(() => import('@/web/pages/AlertsPage'), 'AlertsPage')
@@ -48,6 +49,8 @@ const MinePage = page(() => import('@/tg/pages/MinePage'), 'MinePage')
 const TgHelpPage = page(() => import('@/tg/pages/TgHelpPage'), 'TgHelpPage')
 const StockPage = page(() => import('@/tg/pages/StockPage'), 'StockPage')
 const ApprovalsPage = page(() => import('@/tg/pages/ApprovalsPage'), 'ApprovalsPage')
+const WorkAcceptPage = page(() => import('@/tg/pages/WorkAcceptPage'), 'WorkAcceptPage')
+const ContractorPayPage = page(() => import('@/tg/pages/ContractorPayPage'), 'ContractorPayPage')
 
 // Tayyor veb sahifalar; qolganlari hozircha "Tez orada"
 const webPages: Partial<Record<WebNavKey, ComponentType>> = {
@@ -55,6 +58,7 @@ const webPages: Partial<Record<WebNavKey, ComponentType>> = {
   movements: MovementsPage,
   purchases: PurchasesPage,
   cash: CashPage,
+  contractors: ContractorsPage,
   estimates: EstimatesPage,
   requests: RequestsPage,
   alerts: AlertsPage,
@@ -156,6 +160,17 @@ export const routes: RouteObject[] = [
           {
             path: 'approvals',
             element: <RequireTgExtra extraKey="approvals">{render(ApprovalsPage, t.tg.approvals.title)}</RequireTgExtra>,
+          },
+          // Ustalar: "Ish qabul" va "Ustaga pul" (prorab, admin)
+          {
+            path: 'work',
+            element: <RequireTgExtra extraKey="work">{render(WorkAcceptPage, t.contractors.tg.workTitle)}</RequireTgExtra>,
+          },
+          {
+            path: 'contractor-pay',
+            element: (
+              <RequireTgExtra extraKey="contractor_pay">{render(ContractorPayPage, t.contractors.tg.payTitle)}</RequireTgExtra>
+            ),
           },
           { path: '*', element: <NotFound homePath="/tg" /> },
         ],

@@ -202,14 +202,31 @@ describe('sharh tuzatishlari (repo)', () => {
     expect(fake.calls.filter((c) => c[0] === 'is')).toEqual([])
   })
 
-  it('listCashHistory: odatda o‘chirilganlar uchala manbada ham chiqarilmaydi', async () => {
-    fake.results.push({ data: [], error: null }, { data: [], error: null }, { data: [], error: null })
+  it('listCashHistory: odatda o‘chirilganlar to‘rtala manbada ham chiqarilmaydi', async () => {
+    fake.results.push({ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null })
     await listCashHistory({})
     expect(fake.calls.filter((c) => c[0] === 'is')).toEqual([
       ['is', 'deleted_at', null],
       ['is', 'deleted_at', null],
       ['is', 'deleted_at', null],
+      ['is', 'deleted_at', null],
     ])
+  })
+
+  it('listCashHistory: podotchet ustaga to‘lovlar "sarflandi" (source = contractor), usta nomi bilan', async () => {
+    fake.people.push({ id: 'p', full_name: 'Ali', role: 'prorab' })
+    fake.results.push(
+      { data: [], error: null },
+      { data: [], error: null },
+      { data: [], error: null },
+      {
+        data: [{ id: 'u1', payer_id: 'p', amount: '500000', paid_at: '2026-11-03T05:00:00Z', note: null, deleted_at: null, contractor: { name: 'Karim aka' }, object: { name: 'Obyekt A' } }],
+        error: null,
+      },
+    )
+    const rows = await listCashHistory({ profileId: 'p' })
+    expect(fake.calls).toContainEqual(['from', 'contractor_payments'])
+    expect(rows[0]).toMatchObject({ kind: 'spent', source: 'contractor', id: 'u1', amount: '500000', materialName: 'Karim aka', objectName: 'Obyekt A', profileName: 'Ali' })
   })
 
   it('listCashHistory: podotchet xarajatlar "sarflandi" (source = expense), tur nomi va to‘lovchi bilan', async () => {
@@ -225,7 +242,7 @@ describe('sharh tuzatishlari (repo)', () => {
     const rows = await listCashHistory({ profileId: 'p' })
     expect(fake.calls).toContainEqual(['from', 'expenses'])
     expect(fake.calls).toContainEqual(['eq', 'payer_id', 'p'])
-    expect(fake.calls.filter((c) => c[0] === 'eq' && c[1] === 'payment_source')).toHaveLength(2)
+    expect(fake.calls.filter((c) => c[0] === 'eq' && c[1] === 'payment_source')).toHaveLength(3)
     expect(rows[0]).toMatchObject({ kind: 'spent', source: 'expense', id: 'e1', amount: '41000', materialName: 'Oziq-ovqat', profileName: 'Ali' })
     expect(rows[1]).toMatchObject({ kind: 'spent', source: 'purchase', id: 's1' })
   })

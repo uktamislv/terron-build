@@ -1,12 +1,13 @@
 // Prorab / omborchi bosh ekrani: ikki katta "Kirim" / "Chiqim" plitkasi va bugungi yozuvlar.
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, HandCoins, HardHat } from 'lucide-react'
 import { cx, EntryRow, type EntryKind, RetryNotice, SkeletonRows } from '@/components/ui'
 import { listMyMovementsSince } from '@/data/movementsRepo'
 import { listMyOpenPurchases } from '@/data/openPurchasesRepo'
 import type { Movement, MyOpenPurchase, Profile } from '@/data/types'
 import type { EntryType } from '@/domain/movements'
+import { tgExtraFor } from '@/domain/roles'
 import { unitLabel } from '@/domain/units'
 import { t } from '@/i18n'
 import { formatTime } from '@/lib/format'
@@ -17,6 +18,7 @@ import { saveEntryType } from '../movement/prefs'
 import { haptic } from '../telegram'
 import { SectionTitle } from '../ui'
 import { Greeting } from './Greeting'
+import { CONTRACTOR_EXTRAS, extraLink } from './sections'
 import { tashkentDayStartIso, todayOnly } from './usage'
 
 const th = t.tg.home
@@ -54,6 +56,7 @@ export function WorkerHome({ profile, sections }: { profile: Profile; sections?:
         />
       }
       sections={sections}
+      contractorTiles={tgExtraFor(profile.role).some((k) => CONTRACTOR_EXTRAS.includes(k))}
       onStart={(type) => {
         haptic.tap()
         // Kirim/chiqim ekrani shu turni tanlangan holda ochiladi (eslab qolingan tur)
@@ -92,6 +95,35 @@ function ActionTile({ type, onStart, count }: { type: EntryType; onStart: (type:
   )
 }
 
+/** Ustalar: "Ish qabul" va "Ustaga pul" — ikkinchi qator plitkalar (oq fon, ko'k belgi). */
+function ContractorTiles() {
+  const tiles = [
+    { link: extraLink('work'), icon: <HardHat className="size-6" strokeWidth={1.75} /> },
+    { link: extraLink('contractor_pay'), icon: <HandCoins className="size-6" strokeWidth={1.75} /> },
+  ]
+  return (
+    <section aria-label={t.contractors.title} className="grid grid-cols-2 gap-3">
+      {tiles.map(({ link, icon }) => (
+        <Link
+          key={link.key}
+          to={link.to}
+          onClick={haptic.tap}
+          data-testid={`home-${link.key}`}
+          className="flex min-h-20 flex-col justify-between rounded-2xl border border-line bg-paper p-4 text-ink transition-colors hover:border-line-hover active:bg-ice"
+        >
+          <span aria-hidden className="inline-flex size-10 items-center justify-center rounded-xl bg-ice text-brand">
+            {icon}
+          </span>
+          <span className="mt-2 flex flex-col">
+            <span className="text-lg leading-tight font-semibold">{link.label}</span>
+            {link.hint && <span className="text-sm text-muted">{link.hint}</span>}
+          </span>
+        </Link>
+      ))}
+    </section>
+  )
+}
+
 /** Bugungi shu turdagi (o'chirilmagan) yozuvlar soni; ma'lumot hali yuklanmagan bo'lsa — null. */
 function countOf(rows: Movement[] | null, type: EntryType): number | null {
   return rows ? rows.filter((m) => m.type === type && !m.deleted_at).length : null
@@ -126,6 +158,7 @@ export function WorkerHomeView({
   onStart,
   sections,
   pending,
+  contractorTiles = false,
 }: {
   name: string | null
   roleLabel?: string
@@ -135,6 +168,8 @@ export function WorkerHomeView({
   pending?: ReactNode
   /** "Bo'limlar" — plitkalar ostida (Qoldiq, Tasdiqlash, Sanash). */
   sections?: ReactNode
+  /** Prorab: "Ish qabul" / "Ustaga pul" plitkalari. */
+  contractorTiles?: boolean
 }) {
   return (
     <div className="flex flex-col gap-5">
@@ -143,6 +178,7 @@ export function WorkerHomeView({
         <ActionTile type="kirim" onStart={onStart} count={countOf(today.data, 'kirim')} />
         <ActionTile type="chiqim" onStart={onStart} count={countOf(today.data, 'chiqim')} />
       </section>
+      {contractorTiles && <ContractorTiles />}
       {pending}
       {sections}
       <section aria-label={th.today} className="flex flex-col gap-2">

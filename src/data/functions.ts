@@ -33,7 +33,7 @@ export interface PhotoHashResult {
   duplicate?: boolean
 }
 
-export type PhotoHashTable = 'movements' | 'purchases' | 'expenses'
+export type PhotoHashTable = 'movements' | 'purchases' | 'expenses' | 'work_acceptances' | 'contractor_payments'
 
 /**
  * Saqlangan yozuv rasmi xeshini serverda hisoblatish (`photo-hash`: Storage'dan o'qiydi va

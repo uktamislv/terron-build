@@ -22,6 +22,11 @@ const EXPENSE_SPENT_SELECT =
   'category:expense_categories!expenses_category_fkey(name), ' +
   'object:objects!expenses_object_fkey(name)'
 
+const CONTRACTOR_SPENT_SELECT =
+  'id, payer_id, amount::text, paid_at, note, deleted_at, ' +
+  'contractor:contractors!contractor_payments_contractor_fkey(name), ' +
+  'object:objects!contractor_payments_object_fkey(name)'
+
 export const CASH_HISTORY_LIMIT = 200
 
 /** Balans qatori yo'q (hech narsa berilmagan va sarflanmagan) — nol. */
@@ -138,15 +143,18 @@ export type CashHistoryEntry =
     }
   | {
       kind: 'spent'
-      /** `purchase` — material xaridi; `expense` — boshqa xarajat (oziq-ovqat, yoqilg'i …). Yo'q — xarid. */
-      source?: 'purchase' | 'expense'
+      /**
+       * `purchase` — material xaridi; `expense` — boshqa xarajat (oziq-ovqat, yoqilg'i …); `contractor` — ustaga
+       * berilgan pul (podotchetdan). Yo'q — xarid.
+       */
+      source?: 'purchase' | 'expense' | 'contractor'
       id: string
       profileId: string
       profileName: string | null
       amount: string
       at: string
       note: string | null
-      /** Xaridda — material, xarajatda — xarajat turi. */
+      /** Xaridda — material, xarajatda — xarajat turi, ustaga to'lovda — usta. */
       materialName: string | null
       /** Xarajatda null — "Umumiy" (obyektsiz) yoki obyekt ko'rinmaydi. */
       objectName: string | null
@@ -175,6 +183,17 @@ interface RawExpenseSpent {
   object: { name: string } | null
 }
 
+interface RawContractorSpent {
+  id: string
+  payer_id: string
+  amount: string
+  paid_at: string
+  note: string | null
+  deleted_at: string | null
+  contractor: { name: string } | null
+  object: { name: string } | null
+}
+
 /** Tarix filtrlari: odam, o'chirilganlar, davr (`from` kiradi, `to` kirmaydi — ISO vaqt). */
 export interface CashHistoryFilters {
   profileId?: string
@@ -194,48 +213,62 @@ export async function listCashHistory(opts: CashHistoryFilters & { limit?: numbe
   // Firma to'lagan xaridlar / xarajatlar ('firma') podotchet hisobiga kirmaydi
   let spentQ = scopeCompany(getSupabase().from('purchases').select(SPENT_SELECT).eq('payment_source', 'podotchet'))
   let expenseQ = scopeCompany(getSupabase().from('expenses').select(EXPENSE_SPENT_SELECT).eq('payment_source', 'podotchet'))
+  let contractorQ = scopeCompany(getSupabase().from('contractor_payments').select(CONTRACTOR_SPENT_SELECT).eq('payment_source', 'podotchet'))
   if (!opts.includeDeleted) {
     issuedQ = issuedQ.is('deleted_at', null)
     spentQ = spentQ.is('deleted_at', null)
     expenseQ = expenseQ.is('deleted_at', null)
+    contractorQ = contractorQ.is('deleted_at', null)
   }
   if (opts.profileId) {
     issuedQ = issuedQ.eq('recipient_id', opts.profileId)
     spentQ = spentQ.eq('buyer_id', opts.profileId)
     expenseQ = expenseQ.eq('payer_id', opts.profileId)
+    contractorQ = contractorQ.eq('payer_id', opts.profileId)
   }
   if (opts.from) {
     issuedQ = issuedQ.gte('issued_at', opts.from)
     spentQ = spentQ.gte('purchased_at', opts.from)
     expenseQ = expenseQ.gte('spent_at', opts.from)
+    contractorQ = contractorQ.gte('paid_at', opts.from)
   }
   if (opts.to) {
     issuedQ = issuedQ.lt('issued_at', opts.to)
     spentQ = spentQ.lt('purchased_at', opts.to)
     expenseQ = expenseQ.lt('spent_at', opts.to)
+    contractorQ = contractorQ.lt('paid_at', opts.to)
   }
-  const [issued, spent, expenses] = await Promise.all([
+  const [issued, spent, expenses, contractor] = await Promise.all([
     issuedQ.order('issued_at', { ascending: false }).limit(limit),
     spentQ.order('purchased_at', { ascending: false }).limit(limit),
     expenseQ.order('spent_at', { ascending: false }).limit(limit),
+    contractorQ.order('paid_at', { ascending: false }).limit(limit),
   ])
   if (issued.error) throw toRepoError(issued.error)
   if (spent.error) throw toRepoError(spent.error)
   if (expenses.error) throw toRepoError(expenses.error)
+  if (contractor?.error) throw toRepoError(contractor.error)
   const entries = await mergeHistory(
     (issued.data ?? []) as unknown as RawAdvance[],
     (spent.data ?? []) as unknown as RawSpent[],
     (expenses.data ?? []) as unknown as RawExpenseSpent[],
+    (contractor?.data ?? []) as unknown as RawContractorSpent[],
   )
   // Manbalar birlashtirilgach sana bo'yicha tartiblanadi, keyin umumiy chegara bo'yicha kesiladi
   return entries.slice(0, limit)
 }
 
-async function mergeHistory(issued: RawAdvance[], spent: RawSpent[], expenses: RawExpenseSpent[] = []): Promise<CashHistoryEntry[]> {
+async function mergeHistory(
+  issued: RawAdvance[],
+  spent: RawSpent[],
+  expenses: RawExpenseSpent[] = [],
+  contractor: RawContractorSpent[] = [],
+): Promise<CashHistoryEntry[]> {
   const names = await directoryNames([
     ...issued.flatMap((r) => [r.recipient_id, r.created_by]),
     ...spent.map((p) => p.buyer_id),
     ...expenses.map((e) => e.payer_id),
+    ...contractor.map((c) => c.payer_id),
   ])
   const entries: CashHistoryEntry[] = [
     ...issued.map((r) => normalizeAdvance(r, names)).map(
@@ -279,6 +312,21 @@ async function mergeHistory(issued: RawAdvance[], spent: RawSpent[], expenses: R
         materialName: e.category?.name ?? null,
         objectName: e.object?.name ?? null,
         deletedAt: e.deleted_at,
+      }),
+    ),
+    ...contractor.map(
+      (c): CashHistoryEntry => ({
+        kind: 'spent',
+        source: 'contractor',
+        id: c.id,
+        profileId: c.payer_id,
+        profileName: names.get(c.payer_id)?.full_name ?? null,
+        amount: c.amount,
+        at: c.paid_at,
+        note: c.note,
+        materialName: c.contractor?.name ?? null,
+        objectName: c.object?.name ?? null,
+        deletedAt: c.deleted_at,
       }),
     ),
   ]
@@ -351,7 +399,27 @@ export async function listAllCashHistory(
     },
     { signal, max: Math.max(1, EXPORT_MAX_ROWS - issued.length - spent.length) },
   )
-  return mergeHistory(issued, spent, expenses)
+  const contractor = await fetchAll<RawContractorSpent>(
+    async (req) => {
+      let q = getSupabase()
+        .from('contractor_payments')
+        .select(CONTRACTOR_SPENT_SELECT, req.first ? { count: 'exact' } : undefined)
+        .eq('payment_source', 'podotchet')
+        .lte('created_at', req.before)
+      q = scopeCompany(q)
+      if (!opts.includeDeleted) q = q.is('deleted_at', null)
+      if (opts.profileId) q = q.eq('payer_id', opts.profileId)
+      if (opts.from) q = q.gte('paid_at', opts.from)
+      if (opts.to) q = q.lt('paid_at', opts.to)
+      let ranged = q.order('paid_at', { ascending: false }).order('id').range(req.from, req.to)
+      if (req.signal) ranged = ranged.abortSignal(req.signal)
+      const { data, error, count } = await ranged
+      if (error) throw toRepoError(error)
+      return { rows: (data ?? []) as unknown as RawContractorSpent[], total: count ?? null }
+    },
+    { signal, max: Math.max(1, EXPORT_MAX_ROWS - issued.length - spent.length - expenses.length) },
+  )
+  return mergeHistory(issued, spent, expenses, contractor)
 }
 
 export function softDeleteAdvance(id: string): Promise<void> {

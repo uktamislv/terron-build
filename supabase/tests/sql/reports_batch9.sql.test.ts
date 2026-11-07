@@ -265,10 +265,31 @@ const call = <T = Row>(who: UserRole | TestUser, sql: string, params: unknown[] 
 // (tekshirilib, solishtirishdan olib tashlanadi; xarajatlar — expenses.sql.test.ts).
 const summary = async (who: UserRole | TestUser, from: string, to: string, obj: string | null = null): Promise<Row> => {
   const s = (await call<{ s: Row }>(who, `select public.dashboard_summary($1, $2, $3) as s`, [from, to, obj]))[0]!.s
-  const { expense_count, expense_sum, expense_by_category, spend_total_sum, ...rest } = s
+  const {
+    expense_count,
+    expense_sum,
+    expense_by_category,
+    spend_total_sum,
+    contractor_paid,
+    contractor_accepted,
+    contractor_debt,
+    contractor_overpaid,
+    contractor_overpaid_count,
+    ...rest
+  } = s
   expect({ expense_count, expense_sum, expense_by_category, spend_total_sum }).toEqual({
     expense_count: 0, expense_sum: '0.00', expense_by_category: [], spend_total_sum: s.purchases_sum,
   })
+  // 20261115000001_contractors: R firmada usta yo'q (ustalar — contractors.sql.test.ts); B (buildTwoCompanies)
+  // fixture'ida bugungi qabul / to'lovlar bor — davr (2026-01) bo'yicha nol, joriy balans — tekshirilmaydi.
+  expect({ contractor_paid, contractor_accepted }).toEqual({ contractor_paid: '0.00', contractor_accepted: '0.00' })
+  if (typeof who === 'string') {
+    expect({ contractor_debt, contractor_overpaid, contractor_overpaid_count }).toEqual({
+      contractor_debt: '0.00',
+      contractor_overpaid: '0.00',
+      contractor_overpaid_count: 0,
+    })
+  }
   return rest
 }
 

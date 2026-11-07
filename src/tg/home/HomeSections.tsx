@@ -3,9 +3,9 @@
 // Kirim/Chiqim plitkalari (yoki direktor kartochkalari) ostida — ixcham 2 ustunli plitkalar.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Boxes, ClipboardCheck } from 'lucide-react'
+import { Boxes, ClipboardCheck, HandCoins, HardHat } from 'lucide-react'
 import { countPendingRequests } from '@/data/requestsRepo'
-import type { Role, TgNavKey } from '@/domain/roles'
+import type { Role, TgExtraKey, TgNavKey } from '@/domain/roles'
 import { t } from '@/i18n'
 import { formatQty } from '@/lib/format'
 import { useLoad } from '@/lib/useLoad'
@@ -16,11 +16,13 @@ import { homeSectionLinks, type SectionLink } from './sections'
 function iconOf(key: SectionLink['key']): ReactNode {
   if (key === 'stock') return <Boxes className="size-5" strokeWidth={1.75} />
   if (key === 'approvals') return <ClipboardCheck className="size-5" strokeWidth={1.75} />
+  if (key === 'work') return <HardHat className="size-5" strokeWidth={1.75} />
+  if (key === 'contractor_pay') return <HandCoins className="size-5" strokeWidth={1.75} />
   return tgNavIcons[key as TgNavKey]
 }
 
-export function HomeSections({ role }: { role: Role }) {
-  const links = homeSectionLinks(role)
+export function HomeSections({ role, exclude }: { role: Role; exclude?: readonly TgExtraKey[] }) {
+  const links = homeSectionLinks(role, exclude)
   const hasApprovals = links.some((l) => l.key === 'approvals')
   // Xato bo'lsa belgi ko'rsatilmaydi — bo'lim baribir ochiladi
   const pending = useLoad(() => Promise.resolve().then(() => countPendingRequests()), 'pending-requests', hasApprovals)

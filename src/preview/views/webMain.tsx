@@ -25,6 +25,11 @@ function loaded<T>(data: T): Loaded<T> {
 }
 
 const summary: DashboardSummary = {
+  contractor_paid: '4500000',
+  contractor_accepted: '6200000',
+  contractor_debt: '1700000',
+  contractor_overpaid: '300000',
+  contractor_overpaid_count: 1,
   expense_count: 3,
   expense_sum: '1850000',
   expense_by_category: [

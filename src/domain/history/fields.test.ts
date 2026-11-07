@@ -194,6 +194,7 @@ describe('HISTORY_TABLES', () => {
     expect(HISTORY_TABLES).toContain('movements')
     expect(HISTORY_TABLES).toContain('estimate_import_templates')
     expect(HISTORY_TABLES).toContain('expenses')
-    expect(HISTORY_TABLES).toHaveLength(21)
+    expect(HISTORY_TABLES).toContain('contractor_payments')
+    expect(HISTORY_TABLES).toHaveLength(25)
   })
 })

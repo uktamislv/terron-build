@@ -179,6 +179,18 @@ export const SERVER_HINTS = {
   profile_name_invalid: { showServerMessage: false },
   phone_invalid: { showServerMessage: false },
   phone_in_other_company: { showServerMessage: false },
+  // Ustalar (20261115000001_contractors.sql)
+  contractor_duplicate: { showServerMessage: false },
+  contractor_phone_invalid: { showServerMessage: false },
+  contractor_in_use: { showServerMessage: false },
+  contractor_inactive: { showServerMessage: false },
+  contractor_agreement_closed: { showServerMessage: false },
+  contractor_agreement_deleted: { showServerMessage: false },
+  contractor_agreement_not_found: { showServerMessage: false },
+  contractor_agreement_mismatch: { showServerMessage: false },
+  contractor_estimate_item_invalid: { showServerMessage: false },
+  contractor_accepted_by_invalid: { showServerMessage: false },
+  contractor_payer_invalid: { showServerMessage: false },
 } as const satisfies Record<string, { showServerMessage: boolean }>
 
 export type ServerHintCode = keyof typeof SERVER_HINTS

@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   MAX_PHOTO_BYTES,
+  PHOTO_COLUMNS,
+  PHOTO_TABLES,
   SWEEP_CLAIM_LIMIT,
   SWEEP_TIME_BUDGET_MS,
   USER_RATE_LIMIT_MAX,
@@ -87,6 +89,20 @@ describe('photo-hash', () => {
     const r = await handlePhotoHash(AUTH, body({ table: 'purchases', id: ID.toUpperCase() }), f.deps)
     expect(r).toEqual({ status: 200, body: { sha256: SHA, duplicate: true } })
     expect(f.calls.load).toEqual([{ table: 'purchases', id: ID }])
+  })
+
+  it.each(['work_acceptances', 'contractor_payments'])('%s (ustalar) — qabul qilinadi', async (table) => {
+    const f = fake()
+    const r = await handlePhotoHash(AUTH, body({ table }), f.deps)
+    expect(r).toEqual({ status: 200, body: { sha256: SHA, duplicate: false } })
+    expect(f.calls.set).toEqual([{ table, id: ID, sha: SHA, expectedPath: PATH }])
+  })
+
+  it('PHOTO_TABLES / PHOTO_COLUMNS — svc_set_photo_hash bilan bir xil', () => {
+    expect([...PHOTO_TABLES]).toEqual(['movements', 'purchases', 'expenses', 'work_acceptances', 'contractor_payments'])
+    expect(PHOTO_COLUMNS.work_acceptances).toEqual({ path: 'photo_path', sha: 'photo_sha256' })
+    expect(PHOTO_COLUMNS.contractor_payments).toEqual({ path: 'receipt_photo_path', sha: 'receipt_photo_sha256' })
+    expect(Object.keys(PHOTO_COLUMNS).sort()).toEqual([...PHOTO_TABLES].sort())
   })
 
   it('admin (muallif emas) — ruxsat; boshqa rol (muallif emas) — 403', async () => {

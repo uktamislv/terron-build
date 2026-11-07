@@ -31,7 +31,7 @@ import { formatDateTime } from '@/lib/format'
 import { ExportButton } from '../ExportButton'
 import { alertsSheet } from '../exports'
 import { paramId, paramOneOf } from '../urlFilters'
-import { alertDetailText, autoCloseReason, expenseAlertHref, isAutoClosed } from '../alerts/alertDetails'
+import { alertDetailText, autoCloseReason, contractorAlertHref, expenseAlertHref, isAutoClosed } from '../alerts/alertDetails'
 import { SEVERITY_ENTRY_KIND, SEVERITY_TONE, STATUS_TONE } from '../alerts/alertTones'
 import { AlertTypeIcon } from '../alerts/AlertTypeIcon'
 
@@ -215,6 +215,16 @@ export function AlertsView({
                         className="inline-flex min-h-11 items-center gap-1 self-start rounded-lg font-semibold text-brand hover:underline"
                       >
                         {a.type === 'xarajat_limiti' ? t.expenses.openCategoryMonth : t.expenses.openExpense}
+                        <ChevronRight aria-hidden className="size-4" strokeWidth={1.75} />
+                      </Link>
+                    )}
+                    {contractorAlertHref(a) && (
+                      <Link
+                        to={contractorAlertHref(a) ?? '/contractors'}
+                        data-testid="alert-contractor-link"
+                        className="inline-flex min-h-11 items-center gap-1 self-start rounded-lg font-semibold text-brand hover:underline"
+                      >
+                        {t.contractors.openContractor}
                         <ChevronRight aria-hidden className="size-4" strokeWidth={1.75} />
                       </Link>
                     )}

@@ -13,6 +13,8 @@ import {
   Camera,
   ClipboardCheck,
   ClipboardList,
+  HandCoins,
+  HardHat,
   PencilLine,
   Receipt,
   Trash2,
@@ -46,9 +48,20 @@ import { listCounts } from '@/data/inventoryRepo'
 import { listMyMovements } from '@/data/movementsRepo'
 import { listMyPurchases } from '@/data/purchasesRepo'
 import { listMyExpenses } from '@/data/expensesRepo'
+import { listMyContractorPayments, listMyWorkAcceptances } from '@/data/contractorsRepo'
 import { listMyRequests } from '@/data/requestsRepo'
 import { cancelTransfer, CANCEL_REASON_MAX, listMyTransfers } from '@/data/transfersRepo'
-import type { CashAdvance, Expense, InventoryCount, MaterialRequest, Movement, Purchase, Transfer } from '@/data/types'
+import type {
+  CashAdvance,
+  ContractorPayment,
+  Expense,
+  InventoryCount,
+  MaterialRequest,
+  Movement,
+  Purchase,
+  Transfer,
+  WorkAcceptance,
+} from '@/data/types'
 import { cancelOwnEntry, CORRECTION_NOTE_MAX } from '@/data/correctionsRepo'
 import { remainingMinutes, selfCorrection, type CorrectableEntry } from '@/domain/corrections'
 import { simpleReceiptStatus, type SimpleReceiptStatus } from '@/domain/purchaseStatus'
@@ -67,6 +80,7 @@ import {
   mergeEntries,
   mineSources,
   presentCategories,
+  type ContractorEntry,
   type Entry,
   type ExpenseEntry,
   type MineCategory,
@@ -76,6 +90,7 @@ import {
 } from '../mine/mineEntries'
 import { TgCorrectionForm } from '../corrections/TgCorrectionForm'
 import { readUuidParam } from '../deepLinks'
+import { ContractorDetailView, ContractorRow } from '../mine/ContractorItems'
 import { ExpenseDetail, ExpenseRow } from '../mine/ExpenseItems'
 import { ReasonForm } from '../mine/ReasonForm'
 
@@ -87,6 +102,10 @@ function isPlan(e: Entry): e is PlanEntry {
 
 function isExpense(e: Entry): e is ExpenseEntry {
   return e.kind === 'expense'
+}
+
+function isContractor(e: Entry): e is ContractorEntry {
+  return e.kind === 'acceptance' || e.kind === 'contractorPayment'
 }
 
 function isRecord(e: Entry): e is RecordEntry {
@@ -109,6 +128,8 @@ function typeMark(e: Entry): { kind: EntryKind; icon: ReactNode; label: string }
   if (e.kind === 'transfer') return { kind: 'transfer', icon: <ArrowLeftRight className={ic} strokeWidth={1.75} />, label: tm.transfer }
   if (e.kind === 'purchase') return { kind: 'xarid', icon: <ShoppingCart className={ic} strokeWidth={1.75} />, label: tm.purchase }
   if (e.kind === 'expense') return { kind: 'xarid', icon: <Receipt className={ic} strokeWidth={1.75} />, label: t.expenses.one }
+  if (e.kind === 'acceptance') return { kind: 'kirim', icon: <HardHat className={ic} strokeWidth={1.75} />, label: t.contractors.mineAcceptance }
+  if (e.kind === 'contractorPayment') return { kind: 'xarid', icon: <HandCoins className={ic} strokeWidth={1.75} />, label: t.contractors.minePayment }
   if (e.kind === 'count') return { kind: 'neutral', icon: <ClipboardCheck className={ic} strokeWidth={1.75} />, label: tm.count }
   if (e.kind === 'bug') return { kind: 'neutral', icon: <Bug className={ic} strokeWidth={1.75} />, label: tm.bug }
   if (e.kind === 'cash') {
@@ -246,20 +267,25 @@ export function MinePage() {
       src.cashCreator ? optional(listMyAdvances(profileId, 'creator'), [] as CashAdvance[]) : none<CashAdvance>(),
       optional(listMyBugReports(profileId), [] as BugReport[]),
       src.expenses ? optional(listMyExpenses(profileId, limit), [] as Expense[]) : none<Expense>(),
+      src.contractors ? optional(listMyWorkAcceptances(profileId, limit), [] as WorkAcceptance[]) : none<WorkAcceptance>(),
+      src.contractors ? optional(listMyContractorPayments(profileId, limit), [] as ContractorPayment[]) : none<ContractorPayment>(),
     ])
-      .then(([movements, purchases, requests, transfers, counts, cashIn, cashOut, bugs, expenses]) => {
+      .then(([movements, purchases, requests, transfers, counts, cashIn, cashOut, bugs, expenses, acceptances, contractorPayments]) => {
         if (!alive) return
         const all = mergeEntries(
           movements,
           purchases,
           requests,
           transfers,
-          { counts, cash: [...cashIn, ...cashOut], bugs, expenses },
+          { counts, cash: [...cashIn, ...cashOut], bugs, expenses, acceptances, contractorPayments },
           Number.MAX_SAFE_INTEGER,
         )
         setRows(all.slice(0, limit))
         // Biror manba chegaraga yetdi yoki birlashgan ro'yxat uzunroq — yana bor
-        setHasMore(all.length > limit || [movements, purchases, requests, transfers ?? [], expenses].some((list) => list.length >= limit))
+        setHasMore(
+          all.length > limit ||
+            [movements, purchases, requests, transfers ?? [], expenses, acceptances, contractorPayments].some((list) => list.length >= limit),
+        )
         setPartial(failed)
         setError(null)
       })
@@ -330,6 +356,17 @@ export function MinePage() {
         onCancelled={() => finished(t.correction.cancelled)}
       />
     )
+  if (open && isContractor(open))
+    return (
+      <ContractorDetailView
+        entry={open}
+        myId={profile.id}
+        nowIso={now}
+        onClose={close}
+        onCorrected={() => finished(t.correction.saved)}
+        onCancelled={() => finished(t.correction.cancelled)}
+      />
+    )
   if (open) return <OtherDetail entry={open} onClose={close} />
 
   return (
@@ -391,6 +428,7 @@ export function MinePage() {
             }
             if (isPlan(e)) return <PlanRow key={e.key} entry={e} onOpen={openRow} />
             if (isExpense(e)) return <ExpenseRow key={e.key} row={e.row} myId={profile.id} nowIso={now} onOpen={openRow} />
+            if (isContractor(e)) return <ContractorRow key={e.key} entry={e} myId={profile.id} nowIso={now} onOpen={openRow} />
             if (!isRecord(e)) return <OtherRow key={e.key} entry={e} onOpen={openRow} />
             const mark = typeMark(e)
             const r = e.row

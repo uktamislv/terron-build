@@ -29,6 +29,10 @@ export const RESTORABLE_TABLES: readonly string[] = [
   'estimate_import_templates',
   'expense_categories',
   'expenses',
+  'contractors',
+  'contractor_agreements',
+  'work_acceptances',
+  'contractor_payments',
 ]
 
 export function isRestorable(table: string): boolean {
@@ -68,6 +72,9 @@ const ENUMS: Record<string, Record<string, string>> = {
   'alerts.severity': t.alertTexts.severities,
   'purchases.payment_source': t.purchases.paymentSources,
   'expenses.payment_source': t.purchases.paymentSources,
+  'contractor_payments.payment_source': t.purchases.paymentSources,
+  'contractors.kind': t.contractors.kinds,
+  'contractor_agreements.status': t.contractors.agreementStatuses,
 }
 
 export function enumLabel(table: string, field: string, value: string): string {

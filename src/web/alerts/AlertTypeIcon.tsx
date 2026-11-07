@@ -27,6 +27,9 @@ import {
   UserRoundPen,
   Merge,
   WalletMinimal,
+  HardHat,
+  Ruler,
+  UserRoundCheck,
 } from 'lucide-react'
 import type { AlertType } from '@/data/types'
 
@@ -43,6 +46,12 @@ export function AlertTypeIcon({ type }: { type: AlertType }) {
       return <TrendingUp {...p} />
     case 'xarajat_limiti':
       return <WalletMinimal {...p} />
+    case 'usta_avans_ortiq':
+      return <HardHat {...p} />
+    case 'ish_rejadan_ortiq':
+      return <Ruler {...p} />
+    case 'usta_ozi_qabul':
+      return <UserRoundCheck {...p} />
     case 'normadan_oshish':
       return <Gauge {...p} />
     case 'inventarizatsiya_kamomadi':

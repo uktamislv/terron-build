@@ -74,6 +74,10 @@ const LABELS: Partial<Record<BusinessTable, string[]>> = {
   alerts: ['alert1', 'alert_site_norm', 'alert_site_req', 'alert_site_obj2'],
   expense_categories: ['ec1'],
   expenses: ['ex_hay_obj1', 'ex_tam_none', 'ex_pro_obj2'],
+  contractors: ['ct1', 'ct2', 'ct3'],
+  contractor_agreements: ['ag_obj1', 'ag_obj2', 'ag_obj3'],
+  work_acceptances: ['wa_obj1', 'wa_obj2'],
+  contractor_payments: ['cp_obj1', 'cp_obj2'],
 }
 
 type VisRule = (role: UserRole) => string[]
@@ -130,6 +134,24 @@ const VISIBILITY: Partial<Record<BusinessTable, VisRule>> = {
     prorab: ['ex_pro_obj2'],
     haydovchi: ['ex_hay_obj1'],
     omborchi: [],
+    tekshiruvchi: [],
+  }),
+  // 20261115000001: ustalar — admin, direktor, buxgalter (super_admin) hammasi; prorab — a'zo obyekt (obj1)
+  // kelishuvlari, ularning ustalari, qabul va to'lovlari; boshqalar — hech narsa
+  contractors: byRole('contractors', { prorab: ['ct1'], taminotchi: [], omborchi: [], haydovchi: [], tekshiruvchi: [] }),
+  contractor_agreements: byRole('contractor_agreements', {
+    prorab: ['ag_obj1'],
+    taminotchi: [],
+    omborchi: [],
+    haydovchi: [],
+    tekshiruvchi: [],
+  }),
+  work_acceptances: byRole('work_acceptances', { prorab: ['wa_obj1'], taminotchi: [], omborchi: [], haydovchi: [], tekshiruvchi: [] }),
+  contractor_payments: byRole('contractor_payments', {
+    prorab: ['cp_obj1'],
+    taminotchi: [],
+    omborchi: [],
+    haydovchi: [],
     tekshiruvchi: [],
   }),
   alerts: (role) =>
@@ -201,17 +223,35 @@ describe('ko`rish (SELECT) — yorliqli qatorlar', () => {
 //
 // 20261111000001_expenses: expense_categories / expenses — src/test/roleMatrix.ts ga (frontend) ko'chirilguncha
 // shu yerda. MATRIX_TABLES ularni o'z ichiga olsa — u ustun (TABLE_INSERT / TABLE_UPDATE dagi qiymatlar).
-const EXPENSE_TABLES = ['expense_categories', 'expenses'] as const
+// 20261115000001_contractors: ustalar jadvallari ham shu yerda (xuddi shu qoida).
+const EXPENSE_TABLES = [
+  'expense_categories',
+  'expenses',
+  'contractors',
+  'contractor_agreements',
+  'work_acceptances',
+  'contractor_payments',
+] as const
 type ExpenseTable = (typeof EXPENSE_TABLES)[number]
 const EXPENSE_INSERT: Record<ExpenseTable, readonly UserRole[]> = {
   expense_categories: ADMINS,
   // payer_id = o'zi; obj1 — prorab, haydovchi a'zo
   expenses: [...ADMINS, 'buxgalter', 'taminotchi', 'prorab', 'haydovchi'],
+  contractors: [...ADMINS, 'buxgalter'],
+  contractor_agreements: [...ADMINS, 'buxgalter'],
+  // accepted_by = o'zi; obj1 — prorab a'zo
+  work_acceptances: [...ADMINS, 'prorab'],
+  // payer_id = o'zi; prorab — a'zo obyekt (kelishuvdan)
+  contractor_payments: [...ADMINS, 'buxgalter', 'prorab'],
 }
 const EXPENSE_UPDATE: Record<ExpenseTable, readonly UserRole[]> = {
   expense_categories: ADMINS,
   // muallif — faqat correct_entry / cancel_own_entry orqali
   expenses: ADMINS,
+  contractors: [...ADMINS, 'buxgalter'],
+  contractor_agreements: [...ADMINS, 'buxgalter'],
+  work_acceptances: ADMINS,
+  contractor_payments: ADMINS,
 }
 const CAN_INSERT: Record<BusinessTable, readonly UserRole[]> = { ...EXPENSE_INSERT, ...TABLE_INSERT }
 const CAN_UPDATE: Record<BusinessTable, readonly UserRole[]> = { ...EXPENSE_UPDATE, ...TABLE_UPDATE }

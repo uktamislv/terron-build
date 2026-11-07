@@ -14,7 +14,16 @@ vi.mock('@/data/reportsRepo', async (orig) => {
   return {
     ...real,
     getDashboardSummary: vi.fn(async () =>
-      real.normalizeSummary({ kirim_count: 3, chiqim_count: 2, purchases_sum: '2500000', alerts_open: 4, alerts_serious_open: 1 }),
+      real.normalizeSummary({
+        kirim_count: 3,
+        chiqim_count: 2,
+        purchases_sum: '2500000',
+        alerts_open: 4,
+        alerts_serious_open: 1,
+        contractor_debt: '1700000.00',
+        contractor_overpaid: '300000.00',
+        contractor_overpaid_count: 2,
+      }),
     ),
     getNormOverview: vi.fn(),
   }
@@ -90,6 +99,10 @@ describe('Mini App direktor bosh ekrani', () => {
     expect(await screen.findByTestId('tg-kirim')).toHaveTextContent('3')
     expect(screen.getByTestId('tg-purchases')).toHaveTextContent('2 500 000 so‘m')
     expect(screen.getByTestId('tg-alerts')).toHaveTextContent(t.reports.tg.serious('1'))
+    // Ustalar: joriy qarz va avansi ortiqlar soni
+    expect(screen.getByTestId('tg-contractor-debt')).toHaveTextContent('1 700 000 so‘m')
+    expect(screen.getByTestId('tg-contractor-overpaid')).toHaveTextContent('2')
+    expect(screen.getByTestId('tg-contractor-overpaid')).toHaveTextContent(t.contractors.directorOverpaid)
     const call = vi.mocked(reportsRepo.getDashboardSummary).mock.calls[0]?.[0]
     expect(call?.from).toBe(call?.to)
 

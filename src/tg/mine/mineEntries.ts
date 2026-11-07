@@ -1,6 +1,16 @@
 // Telegram ilovasi "Yozuvlar" — yozuv turlari, ro'yxatni birlashtirish va filtrlar (sof).
 import type { BugReport } from '@/data/bugReportsRepo'
-import type { CashAdvance, Expense, InventoryCount, MaterialRequest, Movement, Purchase, Transfer } from '@/data/types'
+import type {
+  CashAdvance,
+  ContractorPayment,
+  Expense,
+  InventoryCount,
+  MaterialRequest,
+  Movement,
+  Purchase,
+  Transfer,
+  WorkAcceptance,
+} from '@/data/types'
 import { can, type Role } from '@/domain/roles'
 import { tashkentIsoDate } from '@/lib/format'
 
@@ -10,6 +20,8 @@ export type Entry =
   | { kind: 'movement'; key: string; at: string; row: Movement }
   | { kind: 'purchase'; key: string; at: string; row: Purchase }
   | { kind: 'expense'; key: string; at: string; row: Expense }
+  | { kind: 'acceptance'; key: string; at: string; row: WorkAcceptance }
+  | { kind: 'contractorPayment'; key: string; at: string; row: ContractorPayment }
   | { kind: 'request'; key: string; at: string; row: MaterialRequest }
   | { kind: 'transfer'; key: string; at: string; row: Transfer }
   | { kind: 'count'; key: string; at: string; row: InventoryCount }
@@ -20,6 +32,7 @@ export type PlanEntry = Extract<Entry, { kind: 'request' | 'transfer' }>
 export type RecordEntry = Extract<Entry, { kind: 'movement' | 'purchase' }>
 export type OtherEntry = Extract<Entry, { kind: 'count' | 'cash' | 'bug' }>
 export type ExpenseEntry = Extract<Entry, { kind: 'expense' }>
+export type ContractorEntry = Extract<Entry, { kind: 'acceptance' | 'contractorPayment' }>
 
 export interface Sources {
   /** Kirim/chiqim — yozuv kirita oladiganlar (tekshiruvchi harakatlarni o'qiy olmaydi — RLS). */
@@ -31,6 +44,8 @@ export interface Sources {
   counts: boolean
   cashRecipient: boolean
   cashCreator: boolean
+  /** Ustalar: ish qabuli va ustaga to'lovlar (prorab, admin, buxgalter). */
+  contractors: boolean
 }
 
 /** Rol bo'yicha qaysi ro'yxatlar yuklanadi (keraksiz so'rov yo'q). */
@@ -44,6 +59,7 @@ export function mineSources(role: Role): Sources {
     // Pul oluvchi — xarid kiritadiganlar; pul beruvchi — admin, buxgalter
     cashRecipient: can(role, 'create_purchase'),
     cashCreator: can(role, 'issue_cash'),
+    contractors: can(role, 'accept_work') || can(role, 'pay_contractor'),
   }
 }
 
@@ -57,7 +73,14 @@ export function mergeEntries(
   purchases: Purchase[],
   requests: MaterialRequest[] = [],
   transfers: Transfer[] | null = null,
-  extra: { counts?: InventoryCount[]; cash?: CashAdvance[]; bugs?: BugReport[]; expenses?: Expense[] } = {},
+  extra: {
+    counts?: InventoryCount[]
+    cash?: CashAdvance[]
+    bugs?: BugReport[]
+    expenses?: Expense[]
+    acceptances?: WorkAcceptance[]
+    contractorPayments?: ContractorPayment[]
+  } = {},
   limit = MINE_LIMIT,
 ): Entry[] {
   const shownMovements = transfers ? movements.filter((m) => m.type !== 'transfer_out') : movements
@@ -66,6 +89,8 @@ export function mergeEntries(
     ...shownMovements.map((row): Entry => ({ kind: 'movement', key: `m:${row.id}`, at: row.created_at, row })),
     ...purchases.map((row): Entry => ({ kind: 'purchase', key: `p:${row.id}`, at: row.created_at, row })),
     ...(extra.expenses ?? []).map((row): Entry => ({ kind: 'expense', key: `e:${row.id}`, at: row.created_at, row })),
+    ...(extra.acceptances ?? []).map((row): Entry => ({ kind: 'acceptance', key: `w:${row.id}`, at: row.created_at, row })),
+    ...(extra.contractorPayments ?? []).map((row): Entry => ({ kind: 'contractorPayment', key: `u:${row.id}`, at: row.created_at, row })),
     ...requests.map((row): Entry => ({ kind: 'request', key: `r:${row.id}`, at: row.created_at, row })),
     ...(transfers ?? []).map((row): Entry => ({ kind: 'transfer', key: `t:${row.id}`, at: row.created_at, row })),
     ...(extra.counts ?? []).map((row): Entry => ({ kind: 'count', key: `c:${row.id}`, at: row.created_at, row })),
@@ -76,11 +101,12 @@ export function mergeEntries(
 }
 
 /** "Yozuvlar" filtri: Hammasi / Kirim-chiqim / Xarid / Xarajat / So'rov (va o'tkazma) / Pul / Boshqa (sanash, xabar). */
-export type MineCategory = 'all' | 'movement' | 'purchase' | 'expense' | 'request' | 'cash' | 'other'
+export type MineCategory = 'all' | 'movement' | 'purchase' | 'expense' | 'contractor' | 'request' | 'cash' | 'other'
 
-export const MINE_CATEGORIES: readonly MineCategory[] = ['all', 'movement', 'purchase', 'expense', 'request', 'cash', 'other']
+export const MINE_CATEGORIES: readonly MineCategory[] = ['all', 'movement', 'purchase', 'expense', 'contractor', 'request', 'cash', 'other']
 
 export function categoryOf(e: Entry): Exclude<MineCategory, 'all'> {
+  if (e.kind === 'acceptance' || e.kind === 'contractorPayment') return 'contractor'
   if (e.kind === 'movement' || e.kind === 'purchase' || e.kind === 'expense' || e.kind === 'cash') return e.kind
   if (e.kind === 'request' || e.kind === 'transfer') return 'request'
   return 'other'

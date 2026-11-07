@@ -787,3 +787,24 @@ describe('xarajatlar — expense_on_your_name', () => {
     for (const s of f.sent) expect(s.markup).toEqual(miniAppKeyboard(`${url}?expense=${P.expense_id}`, 'Ochish'))
   })
 })
+
+describe('ustalar — contractor_on_your_name', () => {
+  it('yuboriladi (noma‘lum kind emas), "Ochish" — Mini App, digest qilinmaydi', async () => {
+    const P = {
+      table: 'work_acceptances', record_id: 'w1', alert_id: 'a', company_name: 'F', profile_id: 'p', profile_name: 'Ali',
+      actor_name: 'Admin', object_id: 'o', object_name: 'Obyekt A', note: null, contractor_id: 'c',
+      contractor_name: 'Anvar brigadasi', agreement_id: 'g', work_name: "G'isht terish", unit: 'm³', amount: '14400000.00',
+      acceptance_id: 'w1', qty: '120.000000', rate: '120000.00', accepted_at: '2026-10-29T09:32:00Z', accepted_by: 'p',
+      accepted_by_name: 'Ali',
+    }
+    const rows = Array.from({ length: DIGEST_THRESHOLD + 1 }, (_, i): OutboxRow => ({
+      id: `x${i}`, company_id: 'c1', kind: 'contractor_on_your_name', payload: P, attempts: 1, delivered_chat_ids: [],
+    }))
+    const url = 'https://app.example.uz/tg'
+    const f = fake({ rows, recipients: { c1: [R(1, 'prorab')] }, miniAppUrl: url })
+    const r = await handleDispatch(SECRET, f.deps)
+    expect(r.body).toEqual({ processed: rows.length, sent: rows.length, failed: 0 })
+    expect(f.sent[0]?.text.startsWith('⚠️ <b>Sizning nomingizga ish qabuli kiritildi</b>')).toBe(true)
+    for (const s of f.sent) expect(s.markup).toEqual(miniAppKeyboard(url, 'Ochish'))
+  })
+})

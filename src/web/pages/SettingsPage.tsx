@@ -7,6 +7,7 @@ import { t } from '@/i18n'
 import { BugReportsList } from '../settings/BugReportsList'
 import { CompanyNameForm } from '../settings/CompanyNameForm'
 import { CompanySettingsForm } from '../settings/CompanySettingsForm'
+import { ContractorLimitForm } from '../settings/ContractorLimitForm'
 import { ExpenseCategoriesTab } from '../settings/ExpenseCategoriesTab'
 import { TelegramHealthCard } from '../settings/TelegramHealthCard'
 
@@ -54,6 +55,7 @@ export function SettingsPage() {
         <>
           <CompanyNameForm companyId={companyId} canEdit={canEdit} onSaved={active?.reloadCompanies} />
           <CompanySettingsForm companyId={companyId} canEdit={canEdit} />
+          <ContractorLimitForm companyId={companyId} canEdit={canEdit} />
         </>
       )}
       {tab === 'expenses' && <ExpenseCategoriesTab companyId={companyId} canEdit={canEdit} />}

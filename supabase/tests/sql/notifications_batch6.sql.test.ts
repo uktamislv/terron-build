@@ -345,6 +345,12 @@ describe('daily_report_stats', () => {
       expenses_count: 0,
       expenses_sum: '0.00',
       expense_limit_alerts: 0,
+      // 20261115000001_contractors
+      contractor_accepted_count: 0,
+      contractor_accepted_sum: '0.00',
+      contractor_paid_count: 0,
+      contractor_paid_sum: '0.00',
+      contractor_alerts: 0,
       requests_count: 0,
       alerts_new: 0,
       alerts_by_type: {},

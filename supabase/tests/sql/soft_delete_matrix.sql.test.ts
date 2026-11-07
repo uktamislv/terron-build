@@ -52,13 +52,24 @@ const DELETED_VIEWERS: Record<BusinessTable, UserRole[]> = {
   // 20261111000001_expenses
   expense_categories: DEFAULT_DELETED,
   expenses: DEFAULT_DELETED,
+  // 20261115000001_contractors
+  contractors: DEFAULT_DELETED,
+  contractor_agreements: DEFAULT_DELETED,
+  work_acceptances: DEFAULT_DELETED,
+  contractor_payments: DEFAULT_DELETED,
 }
 
 /**
  * "Mening yozuvlarim": muallif o'zi kiritgan o'chirilgan harakat / xaridni ko'radi
  * (movements_select_own_deleted, purchases_select_own_deleted, expenses_select_own_deleted; tekshiruvchidan tashqari).
  */
-const OWN_DELETED_TABLES: readonly BusinessTable[] = ['movements', 'purchases', 'expenses']
+const OWN_DELETED_TABLES: readonly BusinessTable[] = [
+  'movements',
+  'purchases',
+  'expenses',
+  'work_acceptances',
+  'contractor_payments',
+]
 
 /** Jadval bo'yicha o'chiriladigan fixture qatorlari (A firma). */
 function targets(t: BusinessTable): Record<string, string> {
@@ -107,6 +118,14 @@ function targets(t: BusinessTable): Record<string, string> {
       return pick('ec1')
     case 'expenses':
       return pick('ex_hay_obj1', 'ex_tam_none', 'ex_pro_obj2')
+    case 'contractors':
+      return pick('ct1', 'ct2', 'ct3')
+    case 'contractor_agreements':
+      return pick('ag_obj1', 'ag_obj2', 'ag_obj3')
+    case 'work_acceptances':
+      return pick('wa_obj1', 'wa_obj2')
+    case 'contractor_payments':
+      return pick('cp_obj1', 'cp_obj2')
   }
 }
 

@@ -5,7 +5,7 @@ import type { StockForecastRow } from '@/data/forecastRepo'
 import type { CashAdvance, InventoryCount, Movement, StockBalance } from '@/data/types'
 import { t } from '@/i18n'
 import { makeAlias, makeMaterial } from '@/test/fixtures'
-import { homeSectionLinks } from './home/sections'
+import { CONTRACTOR_EXTRAS, homeSectionLinks } from './home/sections'
 import { mergeEntries, mineSources } from './mine/mineEntries'
 import { buildStockList } from './stock/stockList'
 
@@ -56,10 +56,12 @@ describe('buildStockList — "Qoldiq"', () => {
 
 describe('bosh ekran "Bo‘limlar"', () => {
   it('admin: Qoldiq, Tasdiqlash va pastki menyuga sig‘magan Sanash', () => {
-    expect(homeSectionLinks('admin').map((l) => l.to)).toEqual(['/tg/stock', '/tg/approvals', '/tg/inventory'])
+    expect(homeSectionLinks('admin').map((l) => l.to)).toEqual(['/tg/stock', '/tg/approvals', '/tg/work', '/tg/contractor-pay', '/tg/inventory'])
   })
   it('prorab, omborchi, direktor (faqat ko‘rish) — Qoldiq; tekshiruvchi, haydovchi — yo‘q', () => {
-    expect(homeSectionLinks('prorab').map((l) => l.key)).toEqual(['stock'])
+    // Ustalar plitkalari prorab bosh ekranida alohida (WorkerHome) — "Bo'limlar" da takrorlanmaydi
+    expect(homeSectionLinks('prorab').map((l) => l.key)).toEqual(['stock', 'work', 'contractor_pay'])
+    expect(homeSectionLinks('prorab', CONTRACTOR_EXTRAS).map((l) => l.key)).toEqual(['stock'])
     expect(homeSectionLinks('omborchi').map((l) => l.key)).toEqual(['stock'])
     expect(homeSectionLinks('tekshiruvchi')).toEqual([])
     expect(homeSectionLinks('direktor').map((l) => l.key)).toEqual(['stock'])
@@ -70,7 +72,16 @@ describe('bosh ekran "Bo‘limlar"', () => {
 describe('"Yozuvlarim" manbalari', () => {
   it('rol bo‘yicha: tekshiruvchi — sanashlar; haydovchi — xarid va unga berilgan pul; buxgalter — bergan puli', () => {
     // Tekshiruvchi harakatlarni o'qiy olmaydi (RLS) — so'ralmaydi
-    expect(mineSources('tekshiruvchi')).toEqual({ movements: false, purchases: false, expenses: false, requests: false, counts: true, cashRecipient: false, cashCreator: false })
+    expect(mineSources('tekshiruvchi')).toEqual({
+      movements: false,
+      purchases: false,
+      expenses: false,
+      requests: false,
+      counts: true,
+      cashRecipient: false,
+      cashCreator: false,
+      contractors: false,
+    })
     expect(mineSources('omborchi').movements).toBe(true)
     expect(mineSources('haydovchi')).toMatchObject({ purchases: true, cashRecipient: true, cashCreator: false, counts: false })
     expect(mineSources('buxgalter')).toMatchObject({ purchases: false, cashCreator: true, cashRecipient: false })

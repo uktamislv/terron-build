@@ -58,6 +58,12 @@ export interface DailyReportPayload {
   expenses_count?: number | null
   expenses_sum?: string | null
   expense_limit_alerts?: number | null
+  /** Ustalar (20261115): oraliqda qabul qilingan ish va ustalarga to'lovlar (soni, summa matn), usta alertlari. */
+  contractor_accepted_count?: number | null
+  contractor_accepted_sum?: string | null
+  contractor_paid_count?: number | null
+  contractor_paid_sum?: string | null
+  contractor_alerts?: number | null
 }
 
 /** Batch 12 (J): `alert_remind_hours` dan beri ko'rilmagan alert — eslatma. */
@@ -120,6 +126,8 @@ export interface CashStatementPayload {
   spent_week: string | null
   /** 20261111: shu haftadagi xarajatlar (sarf ichida). */
   expenses_week?: string | null
+  /** 20261115: shu haftadagi podotchet usta to'lovlari (sarf ichida). */
+  contractor_week?: string | null
   returned_week: string | null
   issued_total?: string | null
   returned_total?: string | null
@@ -179,6 +187,9 @@ export const NOTIFY_TEXTS = {
     xarid_boshqa_nomidan: 'Boshqa odam nomidan xarid',
     sotuvchi_birlashtirildi: 'Sotuvchilar birlashtirildi',
     xarajat_limiti: 'Xarajat limiti oshdi',
+    usta_avans_ortiq: 'Ustaga ortiqcha avans',
+    ish_rejadan_ortiq: 'Ish rejadan ortiq qabul qilindi',
+    usta_ozi_qabul: "Usta: o'zi qabul qilgan va o'zi to'lagan",
   },
   deletedTitles: {
     purchases: "Xarid o'chirildi",
@@ -187,6 +198,8 @@ export const NOTIFY_TEXTS = {
     chiqim: "Chiqim o'chirildi",
     movements: "Ombor harakati o'chirildi",
     expenses: "Xarajat o'chirildi",
+    work_acceptances: "Ish qabuli o'chirildi",
+    contractor_payments: "Ustaga to'lov o'chirildi",
     other: "Yozuv o'chirildi",
   },
   restoredTitles: {
@@ -196,6 +209,8 @@ export const NOTIFY_TEXTS = {
     chiqim: 'Chiqim tiklandi',
     movements: 'Ombor harakati tiklandi',
     expenses: 'Xarajat tiklandi',
+    work_acceptances: 'Ish qabuli tiklandi',
+    contractor_payments: "Ustaga to'lov tiklandi",
     other: 'Yozuv tiklandi',
   },
   restored: {
@@ -235,6 +250,9 @@ export const NOTIFY_TEXTS = {
     xarid_boshqa_nomidan: 'boshqa nomidan xarid',
     sotuvchi_birlashtirildi: 'sotuvchi birlashtirildi',
     xarajat_limiti: 'xarajat limiti',
+    usta_avans_ortiq: 'usta avansi',
+    ish_rejadan_ortiq: 'rejadan ortiq ish',
+    usta_ozi_qabul: "usta: o'zi qabul",
   } as Record<string, string>,
   noSource: {
     open_purchase: "Ochiq xarid bor edi, lekin kirim unga bog'lanmagan",
@@ -255,7 +273,13 @@ export const NOTIFY_TEXTS = {
     photo: 'Bu rasm boshqa yozuvda ham ishlatilgan',
     qty: 'Miqdor: ',
     amount: 'Summa: ',
-    tables: { purchases: 'Xarid', movements: 'Ombor harakati', expenses: 'Xarajat' } as Record<string, string>,
+    tables: {
+      purchases: 'Xarid',
+      movements: 'Ombor harakati',
+      expenses: 'Xarajat',
+      work_acceptances: 'Ish qabuli',
+      contractor_payments: "Ustaga to'lov",
+    } as Record<string, string>,
   },
   geo: {
     /** "Obyektdan 850 m uzoqda" */
@@ -264,7 +288,13 @@ export const NOTIFY_TEXTS = {
     radius: (m: string) => `ruxsat ${m} m`,
     /** "aniqlik ±25 m" */
     accuracy: (m: string) => `aniqlik ±${m} m`,
-    types: { kirim: 'Kirim', chiqim: 'Chiqim', transfer_out: "O'tkazma", transfer_in: "O'tkazma qabuli" } as Record<
+    types: {
+      kirim: 'Kirim',
+      chiqim: 'Chiqim',
+      transfer_out: "O'tkazma",
+      transfer_in: "O'tkazma qabuli",
+      work_acceptances: 'Ish qabuli',
+    } as Record<
       string,
       string
     >,
@@ -316,6 +346,8 @@ export const NOTIFY_TEXTS = {
     returned: 'Qaytarildi: ',
     /** Xarajatlar (sarf ichida) — 20261111 */
     expenses: 'Xarajatlar (sarf ichida): ',
+    /** Ustalarga to'lovlar (sarf ichida) — 20261115 */
+    contractors: "Ustalarga to'lov (sarf ichida): ",
     balance: "Qo'lingizda: ",
     overspent: "Ortiqcha sarf (sizga qaytarilishi kerak): ",
     /** "Eng eski qoldiq: 20.10.2026 (20 kun)" */
@@ -333,6 +365,8 @@ export const NOTIFY_TEXTS = {
       chiqim: "Chiqim o'zgartirildi",
       movements: "Ombor harakati o'zgartirildi",
       expenses: "Xarajat o'zgartirildi",
+      work_acceptances: "Ish qabuli o'zgartirildi",
+      contractor_payments: "Ustaga to'lov o'zgartirildi",
       other: "Yozuv o'zgartirildi",
     } as Record<string, string>,
     correctedTitle: 'Muallif yozuvni tuzatdi',
@@ -370,6 +404,14 @@ export const NOTIFY_TEXTS = {
       geo_lng: 'Joylashuv',
       geo_accuracy_m: 'Joylashuv aniqligi',
       geo_status: 'Joylashuv holati',
+      // ustalar (20261115)
+      qty: 'Hajm',
+      rate: 'Narx',
+      accepted_at: 'Sana',
+      paid_at: 'Sana',
+      accepted_by: 'Qabul qildi',
+      agreement_id: 'Kelishuv',
+      contractor_id: 'Usta',
       deleted_at: "O'chirilgan",
     } as Record<string, string>,
     movementTypes: {
@@ -532,6 +574,34 @@ export const NOTIFY_TEXTS = {
     onYourNameWarn: "Agar siz qilmagan bo'lsangiz — adminga ayting.",
     payer: "To'lovchi: ",
   },
+  /** Ustalar (20261115). */
+  contractor: {
+    /** "Usta Anvar brigadasi: ish qabul 120 m³ — 14 400 000 so‘m · Obyekt A" */
+    line: (name: string | null, action: string, rest: string) => `${name ? `Usta ${name}` : 'Usta'}: ${action}${rest}`,
+    acceptance: 'ish qabul',
+    payment: "to'lov",
+    otherActorAcceptance: 'Boshqa odam nomidan ish qabuli',
+    otherActorPayment: "Boshqa odam nomidan ustaga to'lov",
+    acceptedBy: 'Qabul qildi: ',
+    payer: "To'lovchi: ",
+    /** avans */
+    paid: "To'langan: ",
+    accepted: 'qilingan ish: ',
+    over: 'Ortiqcha avans: ',
+    limit: 'ruxsat: ',
+    /** reja */
+    planned: 'Reja: ',
+    acceptedQty: 'qabul: ',
+    threshold: 'Chegara: ',
+    /** o'zi qabul */
+    selfBoth: "Bir odam shu ustaning ishini qabul qilgan va unga pul bergan",
+    person: 'Kim: ',
+    /** "30 kun ichida 3 marta" */
+    pairs: (n: string, days: string | null) => `${days ? `${days} kun ichida ` : ''}${n} marta`,
+    onYourNameAcceptance: 'Sizning nomingizga ish qabuli kiritildi',
+    onYourNamePayment: "Sizning nomingizga ustaga to'lov kiritildi",
+    onYourNameWarn: "Agar siz qilmagan bo'lsangiz — adminga ayting.",
+  },
   entryCancel: {
     title: 'Muallif yozuvni bekor qildi',
     reason: 'Sabab: ',
@@ -627,6 +697,9 @@ export const NOTIFY_TEXTS = {
     purchases: 'Xaridlar: ',
     expenses: 'Xarajatlar: ',
     expenseLimits: 'Limiti oshgan xarajat turlari: ',
+    contractorAccepted: 'Ustalardan qabul qilingan ish: ',
+    contractorPaid: "Ustalarga to'langan: ",
+    contractorAlerts: 'Usta ogohlantirishlari: ',
     pieces: ' ta',
     requests: "So'rovlar: ",
     alertsNew: 'Yangi farqlar: ',
@@ -832,7 +905,8 @@ export function safeSlice(line: string, max: number): string {
 }
 
 function contextLine(p: AlertPayload): string {
-  if (isExpenseAlert(p)) return expenseLine(p)
+  if (hasOwnContext(p)) return ownContextLine(p)
+  if (CONTRACTOR_ALERT_TYPES.includes(p.type)) return contractorAlertContext(p)
   return [nameHtml(p.material_name), nameHtml(p.object_name)].filter((x) => x).join(' · ')
 }
 
@@ -849,6 +923,62 @@ function expenseLine(p: AlertPayload): string {
   const amount = moneyText(d.amount ?? d.total_amount)
   const object = nameHtml(p.object_name) ?? nameHtml(d.object_name) ?? t.general
   return t.label + [category, amount, object].filter((x) => x).join(' · ')
+}
+
+/** Usta yozuvlari jadvallari (20261115). */
+const CONTRACTOR_TABLES: readonly string[] = ['work_acceptances', 'contractor_payments']
+/** Usta bo'yicha alert turlari (details'da `table` yo'q; usta + obyekt). */
+const CONTRACTOR_ALERT_TYPES: readonly string[] = ['usta_avans_ortiq', 'ish_rejadan_ortiq', 'usta_ozi_qabul']
+
+/** Usta yozuvi alerti (`details.table = 'work_acceptances' | 'contractor_payments'`, material yo'q). */
+function isContractorAlert(p: AlertPayload): boolean {
+  return (
+    !!p.details && typeof p.details === 'object' && typeof p.details.table === 'string' && CONTRACTOR_TABLES.includes(p.details.table)
+  )
+}
+
+/** Yozuvning o'z kontekst qatori bor (xarajat / usta): material va alohida "Obyekt:" qatori kerak emas. */
+function hasOwnContext(p: AlertPayload): boolean {
+  return isExpenseAlert(p) || isContractorAlert(p)
+}
+
+function ownContextLine(p: AlertPayload): string {
+  return isContractorAlert(p) ? contractorLine(p) : expenseLine(p)
+}
+
+/**
+ * Usta yozuvi: "Usta Anvar brigadasi: ish qabul 120 m³ (G'isht terish) — 14 400 000 so‘m · Obyekt A",
+ * "Usta Anvar: to'lov — 5 000 000 so‘m · Obyekt A". `d` — alert details yoki outbox payload.
+ */
+function contractorRecordLine(d: Record<string, unknown>, objectName: unknown): string {
+  const t = NOTIFY_TEXTS.contractor
+  const name = nameHtml(d.contractor_name)
+  const work = nameHtml(d.work_name)
+  const object = nameHtml(objectName) ?? nameHtml(d.object_name)
+  const amount = moneyText(d.amount)
+  const tail = `${work ? ` (${work})` : ''}${amount ? ` — ${amount}` : ''}${object ? ` · ${object}` : ''}`
+  if (d.table === 'work_acceptances') {
+    const qty = qtyText(d.qty, typeof d.unit === 'string' ? d.unit : null)
+    return t.line(name, t.acceptance, `${qty ? ` ${qty}` : ''}${tail}`)
+  }
+  return t.line(name, t.payment, tail)
+}
+
+function contractorLine(p: AlertPayload): string {
+  return contractorRecordLine(safeDetails(p), p.object_name)
+}
+
+/** Usta alerti konteksti: "Usta Anvar · G'isht terish · Obyekt A". */
+function contractorAlertContext(p: AlertPayload): string {
+  const d = safeDetails(p)
+  const name = nameHtml(d.contractor_name)
+  return [
+    name ? `Usta ${name}` : null,
+    p.type === 'ish_rejadan_ortiq' ? nameHtml(d.work_name) : null,
+    nameHtml(p.object_name) ?? nameHtml(d.object_name),
+  ]
+    .filter((x) => x)
+    .join(' · ')
 }
 
 function safeDetails(p: AlertPayload): Record<string, unknown> {
@@ -868,7 +998,7 @@ function alertEmoji(type: string, severity: string, details: Record<string, unkn
     if (details.kind === 'waste_changed') return '🧮'
     return severity === 'jiddiy' ? '🔴' : '📈'
   }
-  if (type === 'ozi_qabul_qilgan') return '🔖'
+  if (type === 'ozi_qabul_qilgan' || type === 'usta_ozi_qabul') return '🔖'
   if (type === 'otkazma_farqi' && details.direction === 'not_received') return '⏳'
   if (severity === 'jiddiy') return '🔴'
   if (type === 'kirim_manbasiz') return '❓'
@@ -886,6 +1016,8 @@ function alertEmoji(type: string, severity: string, details: Record<string, unkn
   if (type === 'xarid_boshqa_nomidan') return '👤'
   if (type === 'sotuvchi_birlashtirildi') return '🔗'
   if (type === 'xarajat_limiti') return '💸'
+  if (type === 'usta_avans_ortiq') return '💰'
+  if (type === 'ish_rejadan_ortiq') return '📏'
   if (type === 'normadan_oshish') return '📉'
   if (type === 'smetadan_ortiq_sorov') return '📝'
   if (type === 'otkazma_farqi') return '🔄'
@@ -955,6 +1087,8 @@ function deletedTitle(d: Record<string, unknown>): string {
   const t = NOTIFY_TEXTS.deletedTitles
   if (d.table === 'purchases') return t.purchases
   if (d.table === 'expenses') return t.expenses
+  if (d.table === 'work_acceptances') return t.work_acceptances
+  if (d.table === 'contractor_payments') return t.contractor_payments
   if (d.table === 'cash_advances') return t.cash_advances
   if (d.table === 'movements') {
     if (d.movement_type === 'kirim') return t.kirim
@@ -971,6 +1105,7 @@ function recordSummary(p: AlertPayload): string {
   const unit = typeof d.base_unit === 'string' && d.base_unit.trim() !== '' ? d.base_unit : p.base_unit
   const parts: (string | null)[] = []
   if (d.table === 'expenses') return expenseLine(p)
+  if (isContractorAlert(p)) return contractorLine(p)
   if (d.table === 'cash_advances') {
     parts.push(moneyText(d.amount), nameHtml(d.recipient_name))
   } else if (d.table === 'purchases') {
@@ -985,6 +1120,8 @@ function restoredTitle(d: Record<string, unknown>): string {
   const t = NOTIFY_TEXTS.restoredTitles
   if (d.table === 'purchases') return t.purchases
   if (d.table === 'expenses') return t.expenses
+  if (d.table === 'work_acceptances') return t.work_acceptances
+  if (d.table === 'contractor_payments') return t.contractor_payments
   if (d.table === 'cash_advances') return t.cash_advances
   if (d.table === 'movements') {
     if (d.movement_type === 'kirim') return t.kirim
@@ -1008,8 +1145,8 @@ function restoredLines(p: AlertPayload): string[] {
   const d = p.details
   const lines = [recordSummary(p)]
   const object = nameHtml(p.object_name)
-  // xarajatda obyekt "Xarajat: …" qatorida
-  if (object && !isExpenseAlert(p)) lines.push(NOTIFY_TEXTS.deleted.object + object)
+  // xarajat / usta yozuvida obyekt kontekst qatorida
+  if (object && !hasOwnContext(p)) lines.push(NOTIFY_TEXTS.deleted.object + object)
   const date = dateOnly(d.occurred_at ?? d.spent_at)
   const days = formatDecimal(d.days_since, 0)
   const since = days !== null && !days.startsWith('-') ? t.daysSince(days) : null
@@ -1027,7 +1164,7 @@ function deletedLines(p: AlertPayload): { main: string; extra: string[] } {
   const object = nameHtml(p.object_name)
   const parts = [recordSummary(p)]
   const extra: string[] = []
-  if (object && !isExpenseAlert(p)) extra.push(t.object + object)
+  if (object && !hasOwnContext(p)) extra.push(t.object + object)
   const actor = nameHtml(d.actor_name)
   if (actor) extra.push(t.actor + actor)
   return { main: parts.join(''), extra }
@@ -1343,6 +1480,8 @@ function duplicateLines(p: AlertPayload): string[] {
     return [t.photo + (table && first ? ` (${table} → ${first})` : '')]
   }
   const min = nonNegInt(d.window_minutes)
+  // usta qabulida hajm va summa kontekst qatorida
+  if (isContractorAlert(p)) return [(min ? t.record(min) : t.recordNoWindow) + (table ? ` (${table})` : '')]
   const qty = qtyText(d.qty_base, unitOf(p))
   const amount = moneyText(d.total_amount)
   return [
@@ -1359,7 +1498,12 @@ function geoLines(p: AlertPayload): string[] {
   if (dist === null) return []
   const extra = [nonNegInt(d.radius_m), nonNegInt(d.accuracy_m)]
   const parts = [extra[0] ? t.radius(extra[0]) : null, extra[1] ? t.accuracy(extra[1]) : null].filter((x) => x)
-  const type = typeof d.movement_type === 'string' ? t.types[d.movement_type] : undefined
+  const type =
+    typeof d.movement_type === 'string'
+      ? t.types[d.movement_type]
+      : typeof d.table === 'string'
+        ? t.types[d.table]
+        : undefined
   return [`${type ? `${type} · ` : ''}${t.distance(dist)}${parts.length ? ` (${parts.join(', ')})` : ''}`]
 }
 
@@ -1439,8 +1583,8 @@ function cashAlertLines(p: AlertPayload): string[] {
 // Audit (20261108) — yangi alert turlari
 // ---------------------------------------------------------------------------
 
-const CHANGE_DATE_KEYS = ['occurred_at', 'purchased_at', 'spent_at']
-const CHANGE_MONEY_KEYS = ['total_amount', 'unit_price', 'price_per_base', 'amount']
+const CHANGE_DATE_KEYS = ['occurred_at', 'purchased_at', 'spent_at', 'accepted_at', 'paid_at']
+const CHANGE_MONEY_KEYS = ['total_amount', 'unit_price', 'price_per_base', 'amount', 'rate']
 /** Matn ustunlari (raqamlar guruhlanmaydi: STIR, fiskal belgi). */
 const CHANGE_TEXT_KEYS = ['receipt_fiscal_sign', 'seller_tin']
 /** Qiymati id (uuid) bo'lgan ustunlar — qiymat ko'rsatilmaydi, faqat "o'zgardi". */
@@ -1453,6 +1597,9 @@ const CHANGE_ID_KEYS = [
   'payer_id',
   'supplier_id',
   'request_id',
+  'agreement_id',
+  'contractor_id',
+  'accepted_by',
   'photo_path',
   'receipt_photo_path',
   'geo_lat',
@@ -1476,7 +1623,7 @@ function changeValue(key: string, v: unknown, unit: string | null): string {
     return dt ?? nameHtml(String(v)) ?? empty
   }
   if (CHANGE_MONEY_KEYS.includes(key)) return moneyText(v) ?? nameHtml(String(v)) ?? empty
-  if (key === 'qty_base') return qtyText(v, unit) ?? empty
+  if (key === 'qty_base' || key === 'qty') return qtyText(v, unit) ?? empty
   if (CHANGE_TEXT_KEYS.includes(key)) return nameHtml(String(v)) ?? empty
   if (key === 'payment_source' && typeof v === 'string') return NOTIFY_TEXTS.workflow.paymentSources[v] ?? nameHtml(v) ?? empty
   if (key === 'type') {
@@ -1502,7 +1649,8 @@ function recordChangeItems(p: AlertPayload): string[] {
   const changed = Array.isArray(d.changed) ? d.changed.filter((k): k is string => typeof k === 'string') : []
   const before = recordObj(d.before)
   const after = recordObj(d.after)
-  const unit = unitOf(p)
+  // usta qabuli: hajm kelishuv birligida (details.unit)
+  const unit = isContractorAlert(p) && typeof d.unit === 'string' ? d.unit : unitOf(p)
   const lines: string[] = []
   for (const key of changed) {
     const label = t.labels[key] ?? nameHtml(key) ?? '?'
@@ -1547,6 +1695,8 @@ function recordChangeTitle(type: string, d: Record<string, unknown>): string {
   if (type === 'yozuv_tuzatildi') return t.correctedTitle
   if (d.table === 'purchases') return t.titles.purchases ?? t.titles.other ?? ''
   if (d.table === 'expenses') return t.titles.expenses ?? t.titles.other ?? ''
+  if (d.table === 'work_acceptances') return t.titles.work_acceptances ?? t.titles.other ?? ''
+  if (d.table === 'contractor_payments') return t.titles.contractor_payments ?? t.titles.other ?? ''
   if (d.table === 'movements') {
     if (d.movement_type === 'kirim') return t.titles.kirim ?? ''
     if (d.movement_type === 'chiqim') return t.titles.chiqim ?? ''
@@ -1560,7 +1710,7 @@ function recordChangeLines(p: AlertPayload): string[] {
   const d = p.details
   const material = nameHtml(p.material_name) ?? nameHtml(d.material_name)
   if (d.via === 'cancel_own_entry') return cancelOwnEntryLines(p)
-  const ctx = isExpenseAlert(p) ? expenseLine(p) : [material, nameHtml(p.object_name)].filter((x) => x).join(' · ')
+  const ctx = hasOwnContext(p) ? ownContextLine(p) : [material, nameHtml(p.object_name)].filter((x) => x).join(' · ')
   return [ctx, ...recordChangeItems(p), reasonLine(d), recordChangeActor(d)]
 }
 
@@ -1674,9 +1824,9 @@ function reasonLine(d: Record<string, unknown>): string {
 function cancelOwnEntryLines(p: AlertPayload): string[] {
   const d = p.details
   const material = nameHtml(p.material_name) ?? nameHtml(d.material_name)
-  const expense = isExpenseAlert(p)
-  const ctx = expense ? expenseLine(p) : [material, nameHtml(p.object_name)].filter((x) => x).join(' · ')
-  // xarajatda summa kontekst qatorida
+  const expense = hasOwnContext(p)
+  const ctx = expense ? ownContextLine(p) : [material, nameHtml(p.object_name)].filter((x) => x).join(' · ')
+  // xarajat / usta yozuvida summa kontekst qatorida
   const summary = expense ? '' : [qtyText(d.qty_base, unitOf(p)), moneyText(d.amount)].filter((x) => x).join(' · ')
   const actor = nameHtml(d.actor_name) ?? nameHtml(d.author_name)
   return [ctx, summary, reasonLine(d), actor ? NOTIFY_TEXTS.workflow.cancelledBy + actor : '']
@@ -1686,6 +1836,7 @@ function cancelOwnEntryLines(p: AlertPayload): string[] {
 function otherBuyerLines(p: AlertPayload): string[] {
   const t = NOTIFY_TEXTS.otherBuyer
   const d = p.details
+  if (isContractorAlert(p)) return contractorOtherActorLines(p)
   const material = nameHtml(p.material_name) ?? nameHtml(d.material_name)
   const object = nameHtml(p.object_name) ?? nameHtml(d.object_name)
   const expense = isExpenseAlert(p)
@@ -1707,6 +1858,67 @@ function otherBuyerLines(p: AlertPayload): string[] {
     source ? NOTIFY_TEXTS.workflow.payment + source : '',
     date ? t.date + date : '',
   ]
+}
+
+/** Admin boshqa odam nomidan ish qabul qildi / ustaga pul berdi: kontekst, kim nomidan, kim kiritdi, manba, sana. */
+function contractorOtherActorLines(p: AlertPayload): string[] {
+  const c = NOTIFY_TEXTS.contractor
+  const d = p.details
+  const acceptance = d.table === 'work_acceptances'
+  const person = acceptance
+    ? (nameHtml(d.accepted_by_name) ?? nameHtml(d.profile_name))
+    : (nameHtml(d.payer_name) ?? nameHtml(d.profile_name))
+  const actor = nameHtml(d.actor_name)
+  const who = [person ? (acceptance ? c.acceptedBy : c.payer) + person : null, actor ? NOTIFY_TEXTS.otherBuyer.actor + actor : null]
+    .filter((x) => x)
+    .join(' · ')
+  const source = !acceptance && typeof d.payment_source === 'string' ? NOTIFY_TEXTS.workflow.paymentSources[d.payment_source] : undefined
+  const when = acceptance ? d.accepted_at : d.paid_at
+  const date = typeof when === 'string' ? formatDateTimeTashkent(when) : null
+  return [
+    contractorLine(p),
+    who + (d.via === 'update' ? ` ${NOTIFY_TEXTS.otherBuyer.viaUpdate}` : ''),
+    source ? NOTIFY_TEXTS.workflow.payment + source : '',
+    date ? NOTIFY_TEXTS.otherBuyer.date + date : '',
+  ]
+}
+
+/** usta_avans_ortiq: "To'langan: 6 000 000 so‘m, qilingan ish: 4 000 000 so‘m", "Ortiqcha avans: … (ruxsat: …)". */
+function contractorAdvanceLines(p: AlertPayload): string[] {
+  const t = NOTIFY_TEXTS.contractor
+  const d = p.details
+  const paid = moneyText(d.paid)
+  const accepted = moneyText(d.accepted)
+  const over = moneyText(d.over)
+  const limitN = formatDecimal(d.limit, 2)
+  const limit = limitN !== null && limitN !== '0' && !limitN.startsWith('-') ? moneyText(d.limit) : null
+  return [
+    [paid ? t.paid + paid : null, accepted ? t.accepted + accepted : null].filter((x) => x).join(', '),
+    over ? `${t.over}${over}${limit ? ` (${t.limit}${limit})` : ''}` : '',
+  ]
+}
+
+/** ish_rejadan_ortiq: "Reja: 100 m³, qabul: 130 m³ (+30 %)", "Chegara: 10 %". */
+function contractorPlanLines(p: AlertPayload): string[] {
+  const t = NOTIFY_TEXTS.contractor
+  const d = p.details
+  const unit = typeof d.unit === 'string' ? d.unit : null
+  const planned = qtyText(d.planned, unit)
+  const accepted = qtyText(d.accepted, unit)
+  const pct = percentText(d.over_pct, '+')
+  const main = [planned ? t.planned + planned : null, accepted ? t.acceptedQty + accepted : null].filter((x) => x).join(', ')
+  const thr = formatDecimal(d.threshold_pct, 2)
+  return [main ? main + (pct ? ` (${pct})` : '') : '', thr !== null ? `${t.threshold}${thr} ${NOTIFY_TEXTS.percent}` : '']
+}
+
+/** usta_ozi_qabul: tavsif, kim, "30 kun ichida 3 marta". */
+function contractorSelfLines(p: AlertPayload): string[] {
+  const t = NOTIFY_TEXTS.contractor
+  const d = p.details
+  const who = nameHtml(d.profile_name)
+  const pairs = nonNegInt(d.pairs)
+  const days = nonNegInt(d.window_days)
+  return [t.selfBoth, who ? t.person + who : '', pairs && pairs !== '0' ? t.pairs(pairs, days) : '']
 }
 
 /** Sotuvchilar birlashtirildi: "Eski → Asosiy", ko'chirilgan xaridlar, to'ldirilgan maydonlar, kim. */
@@ -1814,11 +2026,19 @@ function alertTitle(type: string, details: Record<string, unknown>): string {
     case 'sotuvchi_stir_farqi':
       return titles.sotuvchi_stir_farqi
     case 'xarid_boshqa_nomidan':
+      if (details.table === 'work_acceptances') return NOTIFY_TEXTS.contractor.otherActorAcceptance
+      if (details.table === 'contractor_payments') return NOTIFY_TEXTS.contractor.otherActorPayment
       return titles.xarid_boshqa_nomidan
     case 'sotuvchi_birlashtirildi':
       return titles.sotuvchi_birlashtirildi
     case 'xarajat_limiti':
       return titles.xarajat_limiti
+    case 'usta_avans_ortiq':
+      return titles.usta_avans_ortiq
+    case 'ish_rejadan_ortiq':
+      return titles.ish_rejadan_ortiq
+    case 'usta_ozi_qabul':
+      return titles.usta_ozi_qabul
     default:
       return NOTIFY_TEXTS.genericAlert
   }
@@ -1917,6 +2137,15 @@ export function formatAlertMessage(p: AlertPayload): string {
     case 'xarajat_limiti':
       lines.push(...expenseLimitLines(payload))
       break
+    case 'usta_avans_ortiq':
+      lines.push(ctx, ...contractorAdvanceLines(payload))
+      break
+    case 'ish_rejadan_ortiq':
+      lines.push(ctx, ...contractorPlanLines(payload))
+      break
+    case 'usta_ozi_qabul':
+      lines.push(ctx, ...contractorSelfLines(payload))
+      break
     default:
       lines.push(ctx)
   }
@@ -1955,6 +2184,9 @@ const ALERT_TYPE_ORDER = [
   'xarid_boshqa_nomidan',
   'sotuvchi_birlashtirildi',
   'xarajat_limiti',
+  'usta_avans_ortiq',
+  'ish_rejadan_ortiq',
+  'usta_ozi_qabul',
   'yozuv_tuzatildi',
   'ozi_qabul_qilgan',
 ]
@@ -1996,8 +2228,8 @@ export function formatAlertDigest(payloads: AlertPayload[], opts: { reminder?: b
   const items = shown.map((p) => {
     const details = safeDetails(p)
     const ctx =
-      isExpenseAlert({ ...p, details })
-        ? expenseLine({ ...p, details })
+      hasOwnContext({ ...p, details })
+        ? ownContextLine({ ...p, details })
         : p.type === 'yozuv_ochirildi' || p.type === 'yozuv_tiklandi'
         ? [nameHtml(details.material_name) ?? nameHtml(p.material_name), nameHtml(p.object_name)]
             .filter((x) => x)
@@ -2063,6 +2295,16 @@ export function formatDailyReport(p: DailyReportPayload): string {
   const expensesSumN = formatDecimal(p.expenses_sum, 2)
   const expensesSum = expensesSumN !== null && expensesSumN !== '0' && !expensesSumN.startsWith('-') ? `${expensesSumN} ${NOTIFY_TEXTS.currency}` : null
   const expenseLimits = positive(p.expense_limit_alerts)
+  /** "3 ta, 14 400 000 so‘m" — soni yoki summasi musbat bo'lsa, aks holda null. */
+  const countSum = (n: unknown, sumV: unknown): string | null => {
+    const c = positive(n)
+    const sn = formatDecimal(sumV, 2)
+    const sm = sn !== null && sn !== '0' && !sn.startsWith('-') ? `${sn} ${NOTIFY_TEXTS.currency}` : null
+    return c || sm ? [c ? c + t.pieces : null, sm].filter((x) => x).join(', ') : null
+  }
+  const ctAccepted = countSum(p.contractor_accepted_count, p.contractor_accepted_sum)
+  const ctPaid = countSum(p.contractor_paid_count, p.contractor_paid_sum)
+  const ctAlerts = positive(p.contractor_alerts)
   const lowStock = positive(p.low_stock_count)
   const geoDenied = positive(p.geo_denied_count)
   const geoUnavailable = positive(p.geo_unavailable_count)
@@ -2088,6 +2330,9 @@ export function formatDailyReport(p: DailyReportPayload): string {
       ? `${t.expenses}${[expensesCount ? expensesCount + t.pieces : null, expensesSum].filter((x) => x).join(', ')}`
       : '',
     expenseLimits ? `💸 ${t.expenseLimits}${expenseLimits}` : '',
+    ctAccepted ? t.contractorAccepted + ctAccepted : '',
+    ctPaid ? t.contractorPaid + ctPaid : '',
+    ctAlerts ? `👷 ${t.contractorAlerts}${ctAlerts}` : '',
     `${t.requests}${count(p.requests_count)}`,
     pending ? t.transfersPending + pending : '',
     `${t.alertsNew}${count(p.alerts_new)}${breakdown ? ` (${breakdown})` : ''}`,
@@ -2173,6 +2418,11 @@ export function formatCashStatement(p: CashStatementPayload): string {
   const expensesWeekN = formatDecimal(p.expenses_week, 2)
   const expensesWeek =
     expensesWeekN !== null && expensesWeekN !== '0' && !expensesWeekN.startsWith('-') ? `${expensesWeekN} ${NOTIFY_TEXTS.currency}` : null
+  const contractorWeekN = formatDecimal(p.contractor_week, 2)
+  const contractorWeek =
+    contractorWeekN !== null && contractorWeekN !== '0' && !contractorWeekN.startsWith('-')
+      ? `${contractorWeekN} ${NOTIFY_TEXTS.currency}`
+      : null
   return fitLines([
     `💵 <b>${t.title} · ${period}</b>`,
     nameHtml(p.profile_name) ?? '',
@@ -2181,6 +2431,7 @@ export function formatCashStatement(p: CashStatementPayload): string {
     `${t.issued}${moneyText(p.issued_week) ?? zero}`,
     `${t.spent}${moneyText(p.spent_week) ?? zero}`,
     expensesWeek ? t.expenses + expensesWeek : '',
+    contractorWeek ? t.contractors + contractorWeek : '',
     `${t.returned}${moneyText(p.returned_week) ?? zero}`,
     balLine,
     oldest && !negative ? t.oldest(oldest, nonNegInt(p.days_open)) : '',
@@ -2697,6 +2948,57 @@ export function formatExpenseOnYourName(p: ExpenseOnYourNamePayload): string {
     source ? w.payment + source : '',
     actor ? w.enteredBy + actor : '',
     isoTime(p.spent_at),
+    t.onYourNameWarn,
+  ])
+}
+
+/** Ustalar (20261115): admin boshqa odam nomidan ish qabul qildi / ustaga pul berdi — o'sha odamga. */
+export interface ContractorOnYourNamePayload {
+  table: string
+  record_id: string
+  alert_id?: string | null
+  company_name: string | null
+  profile_id?: string | null
+  profile_name: string | null
+  actor_name: string | null
+  object_id?: string | null
+  object_name: string | null
+  note: string | null
+  contractor_id?: string | null
+  contractor_name: string | null
+  agreement_id?: string | null
+  work_name?: string | null
+  unit?: string | null
+  amount: number | string | null
+  // work_acceptances
+  acceptance_id?: string | null
+  qty?: number | string | null
+  rate?: number | string | null
+  accepted_at?: string | null
+  accepted_by?: string | null
+  accepted_by_name?: string | null
+  // contractor_payments
+  payment_id?: string | null
+  paid_at?: string | null
+  payer_id?: string | null
+  payer_name?: string | null
+  payment_source?: string | null
+}
+
+export function formatContractorOnYourName(p: ContractorOnYourNamePayload): string {
+  const t = NOTIFY_TEXTS.contractor
+  const w = NOTIFY_TEXTS.workflow
+  const acceptance = p.table === 'work_acceptances'
+  const note = noteHtml(p.note)
+  const source = !acceptance && typeof p.payment_source === 'string' ? w.paymentSources[p.payment_source] : undefined
+  const actor = nameHtml(p.actor_name)
+  return fitLines([
+    `⚠️ <b>${acceptance ? t.onYourNameAcceptance : t.onYourNamePayment}</b>`,
+    contractorRecordLine(p as unknown as Record<string, unknown>, p.object_name),
+    note ? w.note + note : '',
+    source ? w.payment + source : '',
+    actor ? w.enteredBy + actor : '',
+    isoTime(acceptance ? p.accepted_at : p.paid_at),
     t.onYourNameWarn,
   ])
 }

@@ -43,6 +43,12 @@ function target(table: string): string {
     estimate_import_templates: ids.tpl1,
     expense_categories: ids.ec1,
     expenses: ids.ex_tam_none,
+    // 20261115000001: bog'lanishsiz usta / kelishuv (qabul yoki to'lovi bor — o'chirilmaydi)
+    contractors: ids.ct3,
+    contractor_agreements: ids.ag_obj3,
+    // admin / buxgalter kiritgan (prorab o'chirilganini ko'rmaydi)
+    work_acceptances: ids.wa_obj2,
+    contractor_payments: ids.cp_obj2,
   }
   const id = map[table]
   if (!id) throw new Error(`restore_roundtrip: ${table} uchun fixture qatori yo'q — target() ga qo'shing`)
@@ -84,6 +90,10 @@ describe('restore_record — oq ro`yxatdagi har jadval', () => {
     'estimate_import_templates',
     'expense_categories',
     'expenses',
+    'contractors',
+    'contractor_agreements',
+    'work_acceptances',
+    'contractor_payments',
   ])('%s: o`chirish → tiklash → ko`rinadi → audit RESTORE', async (t) => {
     expect(tables, `${t} history_tables() da yo'q`).toContain(t)
     const id = target(t)
@@ -145,6 +155,10 @@ describe('restore_record — oq ro`yxatdagi har jadval', () => {
         'estimate_import_templates',
         'expense_categories',
         'expenses',
+        'contractors',
+        'contractor_agreements',
+        'work_acceptances',
+        'contractor_payments',
       ].sort(),
     )
   })

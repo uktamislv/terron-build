@@ -4,7 +4,12 @@
 import { toRepoError } from './errors'
 import { getSupabase } from './supabaseClient'
 
-export type CorrectableTable = 'movements' | 'purchases' | 'expenses'
+export type CorrectableTable = 'movements' | 'purchases' | 'expenses' | 'work_acceptances' | 'contractor_payments'
+
+/** Ustalar jadvallari: qabul — faqat hajm (`qtyInput`) va izoh; to'lov — faqat summa va izoh. */
+function isContractorTable(table: CorrectableTable): boolean {
+  return table === 'work_acceptances' || table === 'contractor_payments'
+}
 
 export interface EntryCorrection {
   table: CorrectableTable
@@ -35,13 +40,13 @@ export async function correctEntry(input: EntryCorrection): Promise<void> {
   const { error } = await getSupabase().rpc('correct_entry', {
     p_table: input.table,
     p_id: input.id,
-    p_qty_input: input.qtyInput,
-    p_unit_id: input.unitId,
-    p_total_amount: input.table === 'movements' ? null : (input.totalAmount ?? null),
+    p_qty_input: input.table === 'contractor_payments' ? null : input.qtyInput,
+    p_unit_id: isContractorTable(input.table) ? null : input.unitId,
+    p_total_amount: input.table === 'movements' || input.table === 'work_acceptances' ? null : (input.totalAmount ?? null),
     p_reason: clip(input.reason),
     p_note: input.note == null ? null : clip(input.note),
-    p_material_id: input.table === 'expenses' ? null : (input.materialId ?? null),
-    p_object_id: input.objectId ?? null,
+    p_material_id: input.table === 'expenses' || isContractorTable(input.table) ? null : (input.materialId ?? null),
+    p_object_id: isContractorTable(input.table) ? null : (input.objectId ?? null),
   })
   if (error) throw toRepoError(error)
 }

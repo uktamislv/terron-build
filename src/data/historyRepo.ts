@@ -236,6 +236,8 @@ export const RECORD_DATE_COLUMNS: Readonly<Record<string, string>> = {
   expenses: 'spent_at',
   cash_advances: 'issued_at',
   movements: 'occurred_at',
+  work_acceptances: 'accepted_at',
+  contractor_payments: 'paid_at',
 }
 
 /** Yozuv sanasi (tiklash tasdig'i uchun). Sanasiz jadval yoki topilmasa — null. */

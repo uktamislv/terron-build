@@ -257,6 +257,10 @@ export type AlertType =
   | 'sotuvchi_birlashtirildi'
   // Xarajatlar (20261111000001_expenses.sql)
   | 'xarajat_limiti'
+  // Ustalar (20261115000001_contractors.sql)
+  | 'usta_avans_ortiq'
+  | 'ish_rejadan_ortiq'
+  | 'usta_ozi_qabul'
 
 export const ALERT_TYPES: readonly AlertType[] = [
   'xarid_qabul_farqi',
@@ -287,6 +291,9 @@ export const ALERT_TYPES: readonly AlertType[] = [
   'xarid_boshqa_nomidan',
   'sotuvchi_birlashtirildi',
   'xarajat_limiti',
+  'usta_avans_ortiq',
+  'ish_rejadan_ortiq',
+  'usta_ozi_qabul',
 ]
 
 export type AlertStatus = 'yangi' | 'korildi' | 'yopildi'
@@ -688,4 +695,116 @@ export interface Expense extends GeoColumns {
   payer_name: string | null
   /** Ochiq alert turlari — faqat ko'ra oladiganlar uchun. */
   alert_types: AlertType[]
+}
+
+// ----------------------------------------------------------------------------
+// Ustalar (docs/contractors-design.md, 20261115000001_contractors.sql)
+// ----------------------------------------------------------------------------
+
+export type ContractorKind = 'usta' | 'brigada'
+export const CONTRACTOR_KINDS: readonly ContractorKind[] = ['usta', 'brigada']
+
+/** `contractors` — usta yoki brigada (tizim foydalanuvchisi emas). */
+export interface Contractor {
+  id: string
+  company_id: string
+  name: string
+  kind: ContractorKind
+  /** E.164 (server normallashtiradi). */
+  phone: string | null
+  specialty: string | null
+  members_count: number | null
+  note: string | null
+  is_active: boolean
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+}
+
+export type AgreementStatus = 'faol' | 'yopilgan'
+export const AGREEMENT_STATUSES: readonly AgreementStatus[] = ['faol', 'yopilgan']
+
+/** `contractor_agreements` — kelishuv: obyekt, ish turi, birlik, bir birlik narxi, reja hajmi. */
+export interface ContractorAgreement {
+  id: string
+  company_id: string
+  contractor_id: string
+  object_id: string
+  work_name: string
+  unit: string
+  /** So'm, `numeric(18,2)` satr. */
+  rate: Dec
+  /** `numeric(20,6)` satr; null — reja yo'q. */
+  planned_qty: Dec | null
+  estimate_item_id: string | null
+  status: AgreementStatus
+  note: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+  contractor_name: string | null
+  object_name: string | null
+}
+
+/** `work_acceptances` — qabul qilingan ish. contractor_id, object_id, rate, amount — server (kelishuvdan). */
+export interface WorkAcceptance extends GeoColumns {
+  id: string
+  company_id: string
+  agreement_id: string
+  contractor_id: string
+  object_id: string
+  qty: Dec
+  rate: Dec
+  /** round(qty × rate, 2). */
+  amount: Dec
+  accepted_at: string
+  accepted_by: string
+  photo_path: string | null
+  photo_sha256: string | null
+  note: string | null
+  created_by: string | null
+  created_at: string
+  deleted_at: string | null
+  contractor_name: string | null
+  object_name: string | null
+  work_name: string | null
+  unit: string | null
+  accepted_by_name: string | null
+}
+
+/** `contractor_payments` — avans va to'lov. `payment_source = 'podotchet'` — to'lovchi qo'lidagi puldan. */
+export interface ContractorPayment {
+  id: string
+  company_id: string
+  contractor_id: string
+  agreement_id: string | null
+  object_id: string | null
+  amount: Dec
+  paid_at: string
+  payer_id: string
+  payment_source: PaymentSource
+  receipt_photo_path: string | null
+  receipt_photo_sha256: string | null
+  note: string | null
+  created_by: string | null
+  created_at: string
+  deleted_at: string | null
+  contractor_name: string | null
+  object_name: string | null
+  work_name: string | null
+  payer_name: string | null
+}
+
+/** `contractor_balances` view: usta × obyekt (obyektsiz to'lovlar — object_id null). balance = qabul − to'lov. */
+export interface ContractorBalanceRow {
+  company_id: string
+  contractor_id: string
+  object_id: string | null
+  accepted_total: Dec
+  paid_total: Dec
+  balance: Dec
+  last_accepted_at: string | null
+  last_paid_at: string | null
 }

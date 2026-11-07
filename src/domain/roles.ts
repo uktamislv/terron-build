@@ -44,11 +44,13 @@ export type WebNavKey =
   | 'settings'
   // Audit 3: firmalar ro'yxati va yangi firma — faqat tizim egasi
   | 'companies'
+  // Ustalar (docs/contractors-design.md)
+  | 'contractors'
 
 export type TgNavKey = 'home' | 'movement' | 'purchase' | 'request' | 'inventory' | 'mine'
 
 /** Mini App qo'shimcha bo'limlari (pastki menyuda emas — bosh ekrandan ochiladi). */
-export type TgExtraKey = 'stock' | 'approvals'
+export type TgExtraKey = 'stock' | 'approvals' | 'work' | 'contractor_pay'
 
 /** Pastki menyuda ko'pi bilan shuncha band (telefon kengligi). */
 export const TG_BOTTOM_MAX = 5
@@ -60,6 +62,8 @@ const WEB_ORDER: readonly WebNavKey[] = [
   'movements',
   'purchases',
   'cash',
+  // Ustalar: kelishuv, qabul, to'lov va balans
+  'contractors',
   'estimates',
   'requests',
   'alerts',
@@ -77,8 +81,8 @@ const TG_ORDER: readonly TgNavKey[] = ['home', 'movement', 'purchase', 'request'
 const WEB_NAV: Record<Role, readonly WebNavKey[]> = {
   super_admin: WEB_ORDER,
   admin: WEB_ORDER.filter((k) => k !== 'companies'),
-  direktor: ['dashboard', 'movements', 'purchases', 'cash', 'estimates', 'requests', 'alerts', 'history'],
-  buxgalter: ['dashboard', 'materials', 'movements', 'purchases', 'cash', 'estimates', 'alerts'],
+  direktor: ['dashboard', 'movements', 'purchases', 'cash', 'contractors', 'estimates', 'requests', 'alerts', 'history'],
+  buxgalter: ['dashboard', 'materials', 'movements', 'purchases', 'cash', 'contractors', 'estimates', 'alerts'],
   // Audit 3: ta'minotchi o'z podotchetini ko'radi (faqat o'z qatorlari — cash_advances / cash_balances RLS)
   taminotchi: ['dashboard', 'materials', 'purchases', 'cash', 'requests'],
   // Prorab: smeta (faqat ko'rish) va norma sarfi
@@ -140,12 +144,13 @@ export function tgOverflowFor(role: Role): TgNavKey[] {
 }
 
 const TG_EXTRA: Record<Role, readonly TgExtraKey[]> = {
-  super_admin: ['stock', 'approvals'],
-  admin: ['stock', 'approvals'],
+  super_admin: ['stock', 'approvals', 'work', 'contractor_pay'],
+  admin: ['stock', 'approvals', 'work', 'contractor_pay'],
   direktor: ['stock'],
   buxgalter: [],
   taminotchi: [],
-  prorab: ['stock'],
+  // Ustalar: "Ish qabul" va "Ustaga pul" (biriktirilgan obyektlar — RLS)
+  prorab: ['stock', 'work', 'contractor_pay'],
   omborchi: ['stock'],
   haydovchi: [],
   // Ko'r-ko'rona sanash: tekshiruvchi qoldiqni ko'rmaydi
@@ -177,6 +182,10 @@ export type Action =
   | 'manage_estimates'
   | 'create_expense'
   | 'manage_expense_categories'
+  // Ustalar (docs/contractors-design.md, 3-bo'lim)
+  | 'manage_contractors'
+  | 'accept_work'
+  | 'pay_contractor'
 
 const ADMINS: readonly Role[] = ['super_admin', 'admin']
 
@@ -201,6 +210,9 @@ const ACTIONS: Record<Action, readonly Role[]> = {
   manage_estimates: [...ADMINS, 'buxgalter'], // estimates, estimate_items: import va joriy qilish
   create_expense: [...ADMINS, 'buxgalter', 'taminotchi', 'prorab', 'haydovchi'], // expenses insert (payer_id = o'zi)
   manage_expense_categories: ADMINS, // expense_categories: admin
+  manage_contractors: [...ADMINS, 'buxgalter'], // contractors, contractor_agreements: admin, buxgalter
+  accept_work: [...ADMINS, 'prorab'], // work_acceptances insert (biriktirilgan obyekt, faol kelishuv)
+  pay_contractor: [...ADMINS, 'buxgalter', 'prorab'], // contractor_payments insert (prorab — o'z nomidan)
 }
 
 export function can(role: Role, action: Action): boolean {

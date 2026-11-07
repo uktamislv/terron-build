@@ -36,6 +36,15 @@ export interface DashboardSummary {
   expense_by_category: ExpenseByCategory[]
   /** Umumiy xarajat: xaridlar + xarajatlar. */
   spend_total_sum: Dec
+  /** Ustalar (docs/contractors-design.md): davrda ustalarga to'langan va qabul qilingan ish. */
+  contractor_paid: Dec
+  contractor_accepted: Dec
+  /** Joriy: musbat balanslar yig'indisi (firma ustalarga qarz). */
+  contractor_debt: Dec
+  /** Joriy: manfiy balanslar moduli (qilingan ishdan ortiq avans). */
+  contractor_overpaid: Dec
+  /** Joriy: avansi ortiq usta × obyekt qatorlari soni. */
+  contractor_overpaid_count: number
 }
 
 export interface ExpenseByCategory {
@@ -106,6 +115,7 @@ const COUNT_KEYS = [
   'objects_over_norm_count',
   'telegram_blocked_count',
   'expense_count',
+  'contractor_overpaid_count',
 ] as const
 const MONEY_KEYS = [
   'purchases_sum',
@@ -116,6 +126,10 @@ const MONEY_KEYS = [
   'cash_owed_to_staff_sum',
   'expense_sum',
   'spend_total_sum',
+  'contractor_paid',
+  'contractor_accepted',
+  'contractor_debt',
+  'contractor_overpaid',
 ] as const
 
 function int(v: unknown): number {

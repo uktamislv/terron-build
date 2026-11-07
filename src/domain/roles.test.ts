@@ -25,6 +25,7 @@ const ALL_WEB: WebNavKey[] = [
   'movements',
   'purchases',
   'cash',
+  'contractors',
   'estimates',
   'requests',
   'alerts',
@@ -38,8 +39,8 @@ const EXPECTED_WEB: Record<Role, WebNavKey[]> = {
   // Audit 3: "Firmalar" — faqat tizim egasi
   super_admin: [...ALL_WEB, 'companies'],
   admin: ALL_WEB,
-  direktor: ['dashboard', 'movements', 'purchases', 'cash', 'estimates', 'requests', 'alerts', 'history'],
-  buxgalter: ['dashboard', 'materials', 'movements', 'purchases', 'cash', 'estimates', 'alerts'],
+  direktor: ['dashboard', 'movements', 'purchases', 'cash', 'contractors', 'estimates', 'requests', 'alerts', 'history'],
+  buxgalter: ['dashboard', 'materials', 'movements', 'purchases', 'cash', 'contractors', 'estimates', 'alerts'],
   taminotchi: ['dashboard', 'materials', 'purchases', 'cash', 'requests'],
   // Audit: prorab smetani (faqat ko'rish) va norma sarfini ko'radi
   prorab: ['dashboard', 'movements', 'estimates', 'requests'],
@@ -137,9 +138,9 @@ describe('tgBottomNavFor / tgOverflowFor / tgExtraFor', () => {
     expect(tgOverflowFor('omborchi')).toEqual([])
   })
   it('qo‘shimcha bo‘limlar: Qoldiq — prorab, omborchi, admin; Tasdiqlash — admin', () => {
-    expect(tgExtraFor('prorab')).toEqual(['stock'])
+    expect(tgExtraFor('prorab')).toEqual(['stock', 'work', 'contractor_pay'])
     expect(tgExtraFor('omborchi')).toEqual(['stock'])
-    expect(tgExtraFor('admin')).toEqual(['stock', 'approvals'])
+    expect(tgExtraFor('admin')).toEqual(['stock', 'approvals', 'work', 'contractor_pay'])
     // Ko'r-ko'rona sanash — tekshiruvchi qoldiqni ko'rmaydi
     expect(tgExtraFor('tekshiruvchi')).toEqual([])
     expect(tgExtraFor('haydovchi')).toEqual([])

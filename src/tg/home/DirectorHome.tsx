@@ -1,7 +1,7 @@
 // Mini App direktor bosh ekrani (faqat ko'rish): bugun / 7 kun, kartochkalar, smeta ishlatilishi,
 // oxirgi 10 ogohlantirish. Ma'lumot — veb bilan umumiy repo'lar (RLS).
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, ShoppingCart, TriangleAlert } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, HandCoins, HardHat, ShoppingCart, TriangleAlert } from 'lucide-react'
 import {
   Badge,
   cx,
@@ -18,9 +18,10 @@ import {
 import { listRecentAlerts } from '@/data/alertsRepo'
 import { getDashboardSummary, getNormOverview, type DashboardSummary } from '@/data/reportsRepo'
 import type { Alert, AlertSeverity } from '@/data/types'
+import { isZero } from '@/domain/decimal'
 import { periodRange } from '@/domain/reports'
 import { t } from '@/i18n'
-import { formatDateTime, formatQty, tashkentIsoDate } from '@/lib/format'
+import { formatDateTime, formatQty, formatSum, tashkentIsoDate } from '@/lib/format'
 import { useLoad, type Loaded } from '@/lib/useLoad'
 import { alertDetailText } from '@/web/alerts/alertDetails'
 import { SEVERITY_TONE } from '@/web/alerts/alertTones'
@@ -31,6 +32,7 @@ import { Greeting } from './Greeting'
 import { objectUsage, type ObjectUsage } from './usage'
 
 const tt = t.reports.tg
+const tc = t.contractors
 export type DirectorPeriod = 'today' | 'last7'
 
 const SEVERITY_KIND: Record<AlertSeverity, EntryKind> = {
@@ -172,6 +174,22 @@ export function DirectorHomeView({
                 {tt.serious(formatQty(String(s.alerts_serious_open)))}
               </span>
             }
+          />
+          {/* Ustalar: joriy qarz va avansi ortiqlar (davrga bog'liq emas) */}
+          <StatTile
+            testId="tg-contractor-debt"
+            icon={<HandCoins strokeWidth={1.75} />}
+            tone={isZero(s.contractor_debt) ? 'default' : 'warn'}
+            label={tc.directorDebt}
+            value={<Money value={s.contractor_debt} size="lg" />}
+          />
+          <StatTile
+            testId="tg-contractor-overpaid"
+            icon={<HardHat strokeWidth={1.75} />}
+            tone={s.contractor_overpaid_count > 0 ? 'danger' : 'ok'}
+            label={tc.directorOverpaid}
+            value={formatQty(String(s.contractor_overpaid_count))}
+            hint={s.contractor_overpaid_count > 0 ? tc.directorOverpaidHint(formatSum(s.contractor_overpaid)) : undefined}
           />
         </div>
       )}

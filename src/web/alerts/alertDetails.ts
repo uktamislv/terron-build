@@ -21,9 +21,11 @@ import type { Alert } from '@/data/types'
 import { parseDec } from '@/domain/decimal'
 import { t } from '@/i18n'
 import { formatDate, formatDateTime, formatQty, formatQtyUnit, formatSum } from '@/lib/format'
+import { contractorRecordLine, contractorRuleText, isContractorRecordAlert } from './contractorAlerts'
 import { expenseAlertLine, expenseLimitText, isExpenseAlert } from './expenseAlerts'
 
 export { expenseAlertHref, expenseAlertLine } from './expenseAlerts'
+export { contractorAlertHref, isContractorAlert } from './contractorAlerts'
 
 const td = t.alertsPage.details
 
@@ -46,6 +48,9 @@ export function alertDetailText(a: Pick<Alert, 'type' | 'details' | 'base_unit'>
   const d = a.details
   if (a.type === 'xarajat_limiti') return expenseLimitText(d)
   if (isExpenseAlert(a)) return expenseAlertText(a)
+  const contractorRule = contractorRuleText(a)
+  if (contractorRule !== null) return contractorRule
+  if (isContractorRecordAlert(a)) return contractorRecordText(a)
   const pct = dec(d, 'diff_pct')
   if (a.type === 'ozi_qabul_qilgan') return d.kind === 'transfer' ? td.selfTransfer : td.self
   if (a.type === 'yozuv_ochirildi') return deletedText(d)
@@ -314,8 +319,8 @@ function transferText(d: Record<string, unknown>, baseUnit: string | null): stri
 // ---------------------------------------------------------------------------
 
 const ID_FIELDS = new Set(['object_id', 'material_id', 'purchase_id', 'buyer_id'])
-const SUM_FIELDS = new Set(['total_amount', 'unit_price', 'price_per_base'])
-const DATE_FIELDS = new Set(['occurred_at', 'purchased_at'])
+const SUM_FIELDS = new Set(['total_amount', 'unit_price', 'price_per_base', 'amount', 'rate'])
+const DATE_FIELDS = new Set(['occurred_at', 'purchased_at', 'accepted_at', 'paid_at'])
 
 function obj(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
@@ -335,7 +340,7 @@ function fieldValue(key: string, side: Record<string, unknown>, baseUnit: string
     const d = parseDec(raw)
     return d !== null ? qty(d, unit) : raw
   }
-  if (key === 'qty_base') {
+  if (key === 'qty_base' || key === 'qty') {
     const d = parseDec(raw)
     return d !== null ? qty(d, baseUnit) : raw
   }
@@ -358,7 +363,8 @@ export function entryChanges(d: Record<string, unknown>): string[] {
   const changed = (Array.isArray(d.changed) ? (d.changed as unknown[]) : Object.keys(after)).filter(
     (k): k is string => typeof k === 'string' && k !== 'unit_input',
   )
-  const baseUnit = str(d, 'base_unit') || null
+  // Ish qabulida hajm kelishuv birligida (`details.unit`)
+  const baseUnit = str(d, 'base_unit') || str(d, 'unit') || null
   const labels = td.changeFields
   const hasQty = changed.includes('qty_input') || changed.includes('unit_id')
   const out: string[] = []
@@ -410,6 +416,7 @@ function settingLabel(key: string): string {
     request_overbuy_pct: s.requestOverbuyPct,
     alert_remind_hours: s.alertRemindHours,
     forecast_days_warn: s.forecastDaysWarn,
+    contractor_advance_limit: t.contractors.settingsLimit,
   }
   return known[key] ?? td.settingsKeys[key] ?? key
 }
@@ -561,6 +568,54 @@ function automationText(a: Pick<Alert, 'type' | 'details' | 'base_unit'>): strin
     default:
       return null
   }
+}
+
+/** Ustalar yozuvi (qabul / to'lov) ogohlantirishi: "Usta: ism · ish · summa" + tur bo'yicha izoh. */
+function contractorRecordText(a: Pick<Alert, 'type' | 'details' | 'base_unit'>): string {
+  const d = a.details
+  const line = contractorRecordLine(a)
+  const what = td.deletedKinds[str(d, 'table') === 'contractor_payments' ? 'contractor_payments' : 'work_acceptances']
+  let extra: string
+  switch (a.type) {
+    case 'xarid_boshqa_nomidan':
+      extra = t.contractors.alertOnBehalf(str(d, 'actor_name'), str(d, 'accepted_by_name', 'payer_name', 'profile_name'))
+      break
+    case 'takroriy_yozuv': {
+      const minutes = dec(d, 'window_minutes')
+      extra =
+        d.kind === 'photo'
+          ? td.duplicatePhoto(what)
+          : minutes !== null
+            ? td.duplicateEntryWindow(what, formatQty(minutes, 0))
+            : td.duplicateEntry(what)
+      break
+    }
+    case 'joylashuv_farqi': {
+      const distance = dec(d, 'distance_m')
+      const radius = dec(d, 'radius_m')
+      extra = distance !== null && radius !== null ? td.locationFar(formatQty(distance, 0), formatQty(radius, 0)) : td.locationFarShort
+      break
+    }
+    case 'yozuv_ochirildi':
+      extra = td.deleted(what, '', str(d, 'deleted_by_name', 'actor_name'))
+      break
+    case 'yozuv_tiklandi':
+      extra = td.restored(what, '', str(d, 'actor_name'))
+      break
+    case 'yozuv_ozgartirildi':
+    case 'yozuv_tuzatildi': {
+      const reason = str(d, 'reason')
+      const why = reason ? td.reasonPart(reason) : ''
+      const changes = entryChanges(d).join('; ')
+      if (a.type === 'yozuv_tuzatildi' && d.via === 'cancel_own_entry') extra = td.entryCancelled(what, '', str(d, 'author_name', 'actor_name')) + why
+      else if (a.type === 'yozuv_tuzatildi') extra = td.entryCorrected(what, '', changes, str(d, 'author_name', 'actor_name')) + why
+      else extra = td.entryChanged(what, '', changes, str(d, 'actor_name')) + why
+      break
+    }
+    default:
+      extra = ''
+  }
+  return extra ? `${line}. ${extra}` : line
 }
 
 /** Xarajat ogohlantirishi: "Xarajat: tur · summa · obyekt|Umumiy" + tur bo'yicha izoh. */

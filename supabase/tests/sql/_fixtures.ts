@@ -53,6 +53,11 @@ export const BUSINESS_TABLES = [
   // 20261111000001_expenses
   'expense_categories',
   'expenses',
+  // 20261115000001_contractors
+  'contractors',
+  'contractor_agreements',
+  'work_acceptances',
+  'contractor_payments',
 ] as const
 export type BusinessTable = (typeof BUSINESS_TABLES)[number]
 
@@ -74,6 +79,8 @@ export const ALL_RELATIONS = [
   'stock_balances',
   'estimate_totals',
   'profile_directory',
+  'contractor_balances',
+  'contractor_totals',
 ] as const
 export type Relation = (typeof ALL_RELATIONS)[number]
 
@@ -250,6 +257,56 @@ export async function buildCompany(db: Db, name: string): Promise<CompanyFixture
   ids.ex_tam_none = await expense('taminotchi', null, 'taminotchi', 70_000)
   ids.ex_pro_obj2 = await expense('prorab', ids.obj2, 'admin', 90_000)
 
+  // Ustalar (20261115000001): ct1 (obj1 va obj3 da kelishuv), ct2 (obj2), ct3 (kelishuvsiz).
+  // To'lovlar — firma puli, to'langan < qabul qilingan (alert yo'q, podotchetga ta'sir yo'q).
+  ids.ct1 = await ins(db, 'contractors', { company_id: c, name: `${name} usta Karim`, kind: 'usta', specialty: "G'isht teruvchi" })
+  ids.ct2 = await ins(db, 'contractors', { company_id: c, name: `${name} brigada`, kind: 'brigada', members_count: 4 })
+  ids.ct3 = await ins(db, 'contractors', { company_id: c, name: `${name} elektrik`, kind: 'usta' })
+  const agreement = (ct: string, obj: string, rate: number, unit: string, planned: number | null): Promise<string> =>
+    ins(db, 'contractor_agreements', {
+      company_id: c,
+      contractor_id: ct,
+      object_id: obj,
+      work_name: "G'isht terish",
+      unit,
+      rate,
+      planned_qty: planned,
+      created_by: P('admin'),
+    })
+  ids.ag_obj1 = await agreement(ids.ct1, ids.obj1, 100_000, 'm³', 100)
+  ids.ag_obj2 = await agreement(ids.ct2, ids.obj2, 50_000, 'kun', null)
+  ids.ag_obj3 = await agreement(ids.ct1, ids.obj3, 30_000, 'm²', null)
+  ids.wa_obj1 = await ins(db, 'work_acceptances', {
+    company_id: c,
+    agreement_id: ids.ag_obj1,
+    qty: 10,
+    accepted_by: P('prorab'),
+    created_by: P('prorab'),
+  })
+  ids.wa_obj2 = await ins(db, 'work_acceptances', {
+    company_id: c,
+    agreement_id: ids.ag_obj2,
+    qty: 2,
+    accepted_by: P('admin'),
+    created_by: P('admin'),
+  })
+  ids.cp_obj1 = await ins(db, 'contractor_payments', {
+    company_id: c,
+    agreement_id: ids.ag_obj1,
+    amount: 500_000,
+    payer_id: P('admin'),
+    payment_source: 'firma',
+    created_by: P('admin'),
+  })
+  ids.cp_obj2 = await ins(db, 'contractor_payments', {
+    company_id: c,
+    agreement_id: ids.ag_obj2,
+    amount: 50_000,
+    payer_id: P('buxgalter'),
+    payment_source: 'firma',
+    created_by: P('buxgalter'),
+  })
+
   return { id, users, ids }
 }
 
@@ -406,6 +463,26 @@ export function insertCase(table: BusinessTable, co: CompanyFixture, me: string,
               values ($1, $2, $3, 1000, $4, $4)`,
         params: [c, ids.ec1, obj, me],
       }
+    case 'contractors':
+      return { sql: `insert into public.contractors (company_id, name, created_by) values ($1, $2, $3)`, params: [c, u(), me] }
+    case 'contractor_agreements':
+      return {
+        sql: `insert into public.contractor_agreements (company_id, contractor_id, object_id, work_name, unit, rate, created_by)
+              values ($1, $2, $3, 'Ish', 'm²', 1000, $4)`,
+        params: [c, ids.ct1, obj, me],
+      }
+    case 'work_acceptances':
+      return {
+        sql: `insert into public.work_acceptances (company_id, agreement_id, qty, accepted_by, created_by)
+              values ($1, $2, 1, $3, $3)`,
+        params: [c, obj === ids.obj2 ? ids.ag_obj2 : obj === ids.obj3 ? ids.ag_obj3 : ids.ag_obj1, me],
+      }
+    case 'contractor_payments':
+      return {
+        sql: `insert into public.contractor_payments (company_id, agreement_id, amount, payer_id, created_by)
+              values ($1, $2, 1000, $3, $3)`,
+        params: [c, obj === ids.obj2 ? ids.ag_obj2 : obj === ids.obj3 ? ids.ag_obj3 : ids.ag_obj1, me],
+      }
   }
 }
 
@@ -432,6 +509,10 @@ export const UPDATE_TARGET: Record<BusinessTable, string> = {
   alerts: 'alert1',
   expense_categories: 'ec1',
   expenses: 'ex_hay_obj1',
+  contractors: 'ct1',
+  contractor_agreements: 'ag_obj1',
+  work_acceptances: 'wa_obj1',
+  contractor_payments: 'cp_obj1',
 }
 
 export function targetId(co: CompanyFixture, table: BusinessTable): string {

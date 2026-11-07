@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCompanyId } from '@/auth/activeCompany'
 import { useAuth } from '@/auth/authContext'
 import { CashHistoryRow } from '@/components/CashHistoryRow'
+import { cashKindLabel } from '@/components/cashKind'
 import { History, Pencil, Plus, RotateCcw, Trash2, Undo2, UserRound, Wallet } from 'lucide-react'
 import { Badge, Button, DataTable, DetailRows, DetailSheet, EmptyState, EntryRow, FilterBar, Modal, Money, Notice, PageHeader, RetryNotice, SkeletonRows, TextAreaField } from '@/components/ui'
 import {
@@ -462,7 +463,7 @@ export function CashPage() {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2">
               <Badge tone={dialog.entry.kind === 'issued' ? 'ok' : dialog.entry.kind === 'returned' ? 'neutral' : 'info'}>
-                {isExpense(dialog.entry) ? t.expenses.cashKind : tc.kinds[dialog.entry.kind]}
+                {cashKindLabel(dialog.entry)}
               </Badge>
               {dialog.entry.deletedAt && <Badge tone="danger">{t.movements.deleted}</Badge>}
             </div>
@@ -471,7 +472,14 @@ export function CashPage() {
               items={[
                 { label: t.ombor.colDate, value: <span className="tabular">{formatDateTime(dialog.entry.at)}</span> },
                 dialog.entry.kind === 'spent' && dialog.entry.materialName
-                  ? { label: isExpense(dialog.entry) ? tc.expenseCategory : t.ombor.colMaterial, value: dialog.entry.materialName }
+                  ? {
+                      label: isExpense(dialog.entry)
+                        ? tc.expenseCategory
+                        : dialog.entry.source === 'contractor'
+                          ? t.contractors.one
+                          : t.ombor.colMaterial,
+                      value: dialog.entry.materialName,
+                    }
                   : null,
                 dialog.entry.kind === 'spent' && isExpense(dialog.entry)
                   ? { label: t.ombor.colObject, value: dialog.entry.objectName ?? t.expenses.general }

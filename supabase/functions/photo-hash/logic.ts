@@ -16,8 +16,17 @@ import { timingSafeEqual } from '../_shared/telegramAuth.ts'
 import { SlidingWindowLimiter } from '../_shared/rateLimit.ts'
 import { errMessage, isRecord, isUuid, respond, type HandlerResult, type LogFn } from '../_shared/handler.ts'
 
-export const PHOTO_TABLES = ['movements', 'purchases', 'expenses'] as const
+export const PHOTO_TABLES = ['movements', 'purchases', 'expenses', 'work_acceptances', 'contractor_payments'] as const
 export type PhotoTable = (typeof PHOTO_TABLES)[number]
+
+/** Jadval → (rasm yo'li, xesh) ustunlari — `svc_set_photo_hash` bilan bir xil. */
+export const PHOTO_COLUMNS: Readonly<Record<PhotoTable, { path: string; sha: string }>> = {
+  movements: { path: 'photo_path', sha: 'photo_sha256' },
+  purchases: { path: 'receipt_photo_path', sha: 'receipt_photo_sha256' },
+  expenses: { path: 'receipt_photo_path', sha: 'receipt_photo_sha256' },
+  work_acceptances: { path: 'photo_path', sha: 'photo_sha256' },
+  contractor_payments: { path: 'receipt_photo_path', sha: 'receipt_photo_sha256' },
+}
 
 /** Bucket chegarasi bilan bir xil (`storage.buckets.photos.file_size_limit`). */
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024

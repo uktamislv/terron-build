@@ -35,6 +35,10 @@ function pageTitle(pathname: string): string | null {
       return t.tg.stock.title
     case 'approvals':
       return t.tg.approvals.title
+    case 'work':
+      return t.contractors.tg.workTitle
+    case 'contractor-pay':
+      return t.contractors.tg.payTitle
     case 'help':
       return t.help.title
     default:

@@ -16,6 +16,7 @@ import { listMyAdvances } from './cashRepo'
 import { listProfiles } from './profilesRepo'
 import { getAlertById } from './alertsRepo'
 import { listObjects } from './objectsRepo'
+import { getContractorPaymentById, getWorkAcceptanceById, listAgreements, listContractors } from './contractorsRepo'
 
 const MIGRATIONS = import.meta.glob('/supabase/migrations/*.sql', { query: '?raw', import: 'default', eager: true }) as Record<
   string,
@@ -278,6 +279,11 @@ const TABLES: TableCase[] = [
   { table: 'profiles', iface: 'Profile', call: () => listProfiles() },
   { table: 'alerts', iface: 'Alert', call: () => getAlertById('id') },
   { table: 'objects', iface: 'ObjectRow', call: () => listObjects() },
+  // Ustalar (20261115000001_contractors.sql)
+  { table: 'contractors', iface: 'Contractor', call: () => listContractors() },
+  { table: 'contractor_agreements', iface: 'ContractorAgreement', call: () => listAgreements() },
+  { table: 'work_acceptances', iface: 'WorkAcceptance', call: () => getWorkAcceptanceById('id') },
+  { table: 'contractor_payments', iface: 'ContractorPayment', call: () => getContractorPaymentById('id') },
 ]
 
 describe('asosiy jadvallar: select ustunlari bazada va TS tipida bor, nullability mos', () => {

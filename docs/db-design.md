@@ -823,6 +823,82 @@ Xarajat alertlarida `purchase_id` / `movement_id` / `material_id` — null; bog'
 
 Qayta ishlatiladi: `photo_required`, `photo_sha256_invalid`, `receipt_already_used` (xarid ↔ xarajat), `ops_photo_*`, `ops_occurred_at_range`, `correct_*`, `restore_*`, `photo_hash_invalid`, `report_group_invalid`, `ops_usage_days_range`, `soft_delete_only`. Avtomatik yopish sabablari ∪ `outside_estimate`, `category_deleted`, `expense_deleted`.
 
+## Ustalar (`20261115000001_contractors.sql`)
+
+Shartnoma: `docs/contractors-design.md`. Usta / brigada — tizim foydalanuvchisi emas. Qabul qilingan ish va to'lovlar bo'yicha balans hisoblanadi (saqlanmaydi).
+
+### Jadvallar (biznes jadvallari: `company_id`, RLS + force, audit, soft delete, `created_by/at`, `updated_at`)
+
+- `public.contractors`: `name` (btrim, 1..120; firma ichida `norm_name` bo'yicha unique, tiriklar — 23505 `contractor_duplicate`), `kind ('usta' | 'brigada', default 'usta')`, `phone` (E.164, `private.normalize_phone`; noto'g'ri — 23514 `contractor_phone_invalid`), `specialty` (≤ 80), `members_count int > 0`, `note` (≤ 500), `is_active default true`. Tirik kelishuvi yoki to'lovi bor ustani o'chirib bo'lmaydi — 55000 `contractor_in_use`.
+- `public.contractor_agreements`: `contractor_id`, `object_id` (majburiy), `work_name` (1..200), `unit` (1..50), `rate numeric(18,2) > 0`, `planned_qty numeric(20,6) > 0` (ixtiyoriy), `estimate_item_id` (ixtiyoriy; shu obyektning tirik smetasidagi `item_type = 'ish'` qatori — 23514 `contractor_estimate_item_invalid`), `status ('faol' | 'yopilgan', default 'faol')`, `note`. Yangi / usta almashsa — usta faol va tirik (P0001 `contractor_inactive`). Tirik qabul yoki to'lovi bor kelishuvning ustasi / obyekti o'zgarmaydi va u o'chirilmaydi — `contractor_in_use` (yopish mumkin).
+- `public.work_acceptances`: `agreement_id`; `contractor_id`, `object_id`, `rate` — `b_contractor_guard` kelishuvdan (INSERT yoki `agreement_id` almashsa; aks holda eski qiymat — klient qiymati e'tiborsiz, narx keyin o'zgarsa eski qabul o'zgarmaydi); `amount = round(qty * rate, 2)` (har doim qayta hisoblanadi, `numeric(18,2)` dan oshsa — 22003); `qty numeric(20,6) > 0`; `accepted_at` (`b_op_date`); `accepted_by` (admin emas — o'zi; admin — faol admin yoki prorab, aks holda 23514 `contractor_accepted_by_invalid`); `photo_path`, `photo_sha256` (server), `geo_lat/lng/accuracy_m/status` (movements bilan bir xil cheklov), `note`. Yangi / kelishuv almashsa: kelishuv `yopilgan` — P0001 `contractor_agreement_closed`, usta nofaol — `contractor_inactive`; kelishuv yoki usta o'chirilgan (tiklash ham) — P0001 `contractor_agreement_deleted`; kelishuv topilmadi — 23503 `contractor_agreement_not_found`.
+- `public.contractor_payments`: `contractor_id`, `agreement_id` (ixtiyoriy; berilsa `contractor_id` bo'sh bo'lishi mumkin — kelishuvdan, boshqa usta — 23514 `contractor_agreement_mismatch`; `object_id` har doim kelishuvdan), `object_id` (ixtiyoriy), `amount numeric(18,2) > 0`, `paid_at` (`b_op_date`), `payer_id` (bo'sh — o'zi; admin boshqa nomidan: faol prorab / buxgalter / admin — 23514 `contractor_payer_invalid`), `payment_source ('podotchet' | 'firma')` — xarid / xarajat qoidasi (`b_payer_guard`), `receipt_photo_path`, `receipt_photo_sha256`, `note`. Yopilgan kelishuvga va nofaol ustaga to'lov — ruxsat; o'chirilgan kelishuv / usta — `contractor_agreement_deleted` / `contractor_inactive`.
+- `companies.contractor_advance_limit numeric(18,2) not null default 0 (>= 0)`.
+
+### RLS
+
+`private.is_contractor_viewer()` — super_admin, admin, direktor, buxgalter.
+
+| Jadval | SELECT | INSERT | UPDATE |
+|---|---|---|---|
+| `contractors` | viewer; prorab — a'zo obyektida tirik kelishuvi bor usta | super_admin, admin, buxgalter | xuddi shu |
+| `contractor_agreements` | viewer; prorab — a'zo obyekt | super_admin, admin, buxgalter | xuddi shu |
+| `work_acceptances` | viewer; prorab — a'zo obyekt; `accepted_by` yoki `created_by` = o'zi | super_admin, admin; prorab — `accepted_by = o'zi`, `can_access_object` | super_admin, admin (muallif — `correct_entry` / `cancel_own_entry`) |
+| `contractor_payments` | viewer; prorab — a'zo obyekt; `payer_id` yoki `created_by` = o'zi | super_admin, admin (istalgan to'lovchi); buxgalter — `payer_id = o'zi`; prorab — `payer_id = o'zi`, obyekt majburiy va a'zo | super_admin, admin |
+
+O'chirilganlar — admin, direktor, super_admin; qabul va to'lovda muallif ham (`*_select_own_deleted`). Tekshiruvchi (`is_blind_counter`), taminotchi, omborchi, haydovchi — hech narsa. DELETE yo'q (grant ham, `a_block_delete`). Hamma joyda `created_by = o'zi`, `deleted_at is null`.
+
+### View (security_invoker — RLS chaqiruvchi huquqida)
+
+- `public.contractor_balances`: `company_id, contractor_id, object_id (null — obyektsiz to'lovlar), accepted_total, paid_total, balance (= accepted − paid; > 0 firma qarz, < 0 avans ortiq), last_accepted_at, last_paid_at`. O'chirilganlar kirmaydi.
+- `public.contractor_totals`: usta bo'yicha jami — `company_id, contractor_id, accepted_total, paid_total, balance, last_accepted_at, last_paid_at`.
+
+### Nazorat qoidalari (alertlarda `material_id`, `purchase_id`, `movement_id` — null; `object_id` ustunda)
+
+- **`usta_avans_ortiq`** (ogohlantirish ✉) — `private.evaluate_contractor_advance(company, contractor, object)`: usta + obyekt (null ham alohida) bo'yicha bitta ochiq; `paid − accepted > contractor_advance_limit` (teng — yo'q). Qayta baholash: qabul / to'lov INSERT, summa / usta / obyekt / o'chirish / tiklash o'zgarishi (eski va yangi juft), `contractor_advance_limit` o'zgarishi (`companies.zz_contractor_reeval`). Yopilish: `within_threshold`. Admin qo'lda yopgani shu limit va `over ≤ yopilgandagi` da qayta ochilmaydi. `details`: `contractor_id, contractor_name, object_id, object_name, paid, accepted, over (= paid − accepted), limit, over_limit (= over − limit)`.
+- **`ish_rejadan_ortiq`** (ogohlantirish; `receipt_mismatch_pct > 0` va `over_pct ≥ 3 × pct` — jiddiy) — `private.evaluate_agreement_plan(agreement)`: `planned_qty` bor; `over_pct = round((accepted − planned) × 100 / planned, 2) > receipt_mismatch_pct` (teng — yo'q). Kelishuv bo'yicha bitta ochiq; ochiq bo'lsa details va severity yangilanadi. Qayta baholash: qabul o'zgarishi, kelishuv `planned_qty` / `work_name` / `unit` / o'chirish, `receipt_mismatch_pct` o'zgarishi. Yopilish: `within_threshold`, `not_applicable` (reja yo'q), `agreement_deleted`. `details`: `agreement_id, contractor_id, contractor_name, object_id, object_name, work_name, unit, planned, accepted, over_qty, over_pct, threshold_pct`.
+- **`usta_ozi_qabul`** (belgi) — `private.evaluate_contractor_self(company, contractor, object, profile)`: odam shu ustaning shu obyektdagi ishini qabul qilgan (`accepted_by`) va o'sha ustaga `paid_at ∈ [accepted_at − 30 kun, accepted_at + 30 kun]` o'zi pul bergan (`payer_id`; to'lov obyekti farq qilishi mumkin). Usta + obyekt + odam bo'yicha bitta ochiq; juft qolmasa — `not_applicable`. `details`: `contractor_id, contractor_name, object_id, object_name, profile_id, profile_name, pairs, last_acceptance_id, last_payment_id, window_days (30)`.
+- **Takroriy qabul** (`takroriy_yozuv`, belgi): `evaluate_duplicate('work_acceptances', id)` — shu `created_by`, `agreement_id`, `qty`, `duplicate_window_minutes` ichida (± oyna, juftning keyingisi); `details` + `agreement_id, qty, amount` va usta qo'shimchasi. Rasm xeshi takrori (`kind = 'photo'`) — movements, purchases, expenses, work_acceptances, contractor_payments bo'ylab. To'lovlarda "record" takroriy qoidasi yo'q.
+- **Joylashuv** (`joylashuv_farqi`, belgi): `private.evaluate_acceptance_geo(id)` — `evaluate_geo` sharti; `details`: `table: 'work_acceptances', record_id, acceptance_id, distance_m, radius_m, accuracy_m, geo_lat, geo_lng, object_lat, object_lng` + usta qo'shimchasi.
+- **Boshqa nomidan**: admin `accepted_by ≠ o'zi` / `payer_id ≠ o'zi` → `xarid_boshqa_nomidan` (`details`: `table, record_id, purchase_id: null, buyer_id, buyer_name, profile_id, profile_name, actor_profile_id, actor_name, object_id, object_name, material_id: null, material_name: null, via` + usta qo'shimchasi) va o'sha odamga outbox `contractor_on_your_name`.
+- **O'zgartirish / o'chirish / tiklash**: `yozuv_ozgartirildi`, `yozuv_tuzatildi`, `yozuv_ochirildi`, `yozuv_tiklandi` (`details.table = 'work_acceptances' | 'contractor_payments'`). Kuzatiladigan ustunlar — qabul: `agreement_id, contractor_id, object_id, qty, rate, amount, accepted_at, accepted_by, photo_path, geo_*`; to'lov: `contractor_id, agreement_id, object_id, amount, paid_at, payer_id, payment_source, receipt_photo_path`.
+- **Usta qo'shimchasi** (`private.contractor_alert_extra`): `contractor_id, contractor_name, agreement_id, work_name, unit, amount` + qabul: `acceptance_id, qty, rate, accepted_at, accepted_by, accepted_by_name`; to'lov: `payment_id, paid_at, payer_id, payer_name, payment_source`.
+
+### RPC o'zgarishlari
+
+- `correct_entry('work_acceptances', id, p_qty_input, p_note, p_reason)` — faqat hajm (> 0) va izoh; summa qayta hisoblanadi (rate o'zgarmaydi). `correct_entry('contractor_payments', id, p_total_amount, p_note, p_reason)` — faqat summa (> 0) va izoh. Boshqa parametrlar — `correct_invalid`. Muallif rollari: qabul — prorab (a'zo obyekt); to'lov — buxgalter, prorab (a'zo obyekt).
+- `cancel_own_entry('work_acceptances' | 'contractor_payments', id, reason)` — muallif, 30 daqiqa, xuddi shu rollar.
+- `restore_record`, `history_tables()` ∪ `contractors, contractor_agreements, work_acceptances, contractor_payments` (oxirida); `deleted_records` ∪ 4 jadval; `audit_record_label`: usta — nom; kelishuv — `usta · ish · obyekt`; qabul — `usta · 4 m³ · 400 000 so'm`; to'lov — `usta · 50 000 so'm · obyekt` (obyektsiz — `Umumiy`).
+- `svc_set_photo_hash('work_acceptances' | 'contractor_payments', …)`, `svc_claim_photo_hash_jobs`, `private.photo_hash_queue.table_name` ∪ 2 jadval; `photos_select` ∪ `work_acceptances.photo_path`, `contractor_payments.receipt_photo_path`; `b_photo_path` — 5 jadval bo'ylab bitta tirik yozuv.
+
+### Pul va hisobotlar
+
+- `cash_balances`, `private.cash_position`, `evaluate_cash_advances`, `enqueue_cash_statements` (payload ∪ `contractor_week`; `spent_week` ichida), kunlik hisobot `cash_*_sum` — `payment_source = 'podotchet'` to'lovlar "sarflandi".
+- `dashboard_summary` ∪ `contractor_paid`, `contractor_accepted` (davr, text; obyekt filtri), `contractor_debt` (joriy musbat `contractor_balances.balance` yig'indisi), `contractor_overpaid` (joriy manfiy balanslar moduli), `contractor_overpaid_count` (manfiy qatorlar soni). Invoker — prorab o'z obyektlari; tekshiruvchi — nol.
+- `daily_report_stats` ∪ `contractor_accepted_count`, `contractor_accepted_sum`, `contractor_paid_count`, `contractor_paid_sum`, `contractor_alerts` (oraliqda yaratilgan 3 yangi tur); `geo_*_count`, `backdated_count` — qabul / to'lovlar ham.
+
+### Bildirishnomalar
+
+Outbox `kind` ∪ `contractor_on_your_name` (`profile_id` = qabul qiluvchi / to'lovchi, `ref_id` = yozuv; unique `notification_outbox_contractor_person_key`; `notify_workflow` ga qaramaydi). Payload: `{table, record_id, alert_id, company_name, profile_id, profile_name, actor_name, object_id, object_name, note}` + usta qo'shimchasi. Yangi alert turlari — oddiy `alert` xabari (direktor, admin).
+
+### Yangi hint'lar
+
+| `hint` | `errcode` | Qayerda |
+|---|---|---|
+| `contractor_duplicate` | 23505 | usta nomi firma ichida takror |
+| `contractor_phone_invalid` | 23514 | usta telefoni E.164 ga keltirilmadi |
+| `contractor_in_use` | 55000 | qabul / to'lovi bor kelishuv yoki kelishuvi / to'lovi bor usta o'chirilmoqda; ishlatilgan kelishuvning ustasi / obyekti o'zgarmoqda |
+| `contractor_inactive` | P0001 | usta nofaol yoki o'chirilgan (qabul, yangi kelishuv; to'lov — faqat o'chirilgan) |
+| `contractor_agreement_closed` | P0001 | yopilgan kelishuvga ish qabuli |
+| `contractor_agreement_deleted` | P0001 | kelishuv yoki usta o'chirilgan (qabul / to'lov, tiklash ham) |
+| `contractor_agreement_not_found` | 23503 | qabul / to'lovdagi kelishuv topilmadi |
+| `contractor_agreement_mismatch` | 23514 | to'lovdagi kelishuv boshqa ustaga tegishli |
+| `contractor_estimate_item_invalid` | 23514 | smeta qatori boshqa obyektda, ish turi emas yoki o'chirilgan |
+| `contractor_accepted_by_invalid` | 23514 | admin tanlagan qabul qiluvchi faol prorab / admin emas |
+| `contractor_payer_invalid` | 23514 | admin tanlagan to'lovchi faol prorab / buxgalter / admin emas |
+
+Qayta ishlatiladi: `ops_occurred_at_range`, `ops_photo_*`, `correct_*`, `restore_*`, `photo_hash_invalid`, `photo_sha256_invalid`, `soft_delete_only`. Avtomatik yopish sabablari ∪ `agreement_deleted`.
+
 ## Qoldiq
 
 - View `public.stock_balances` (`with (security_invoker = true)` — RLS chaqiruvchi huquqida ishlaydi): `company_id`, `object_id`, `material_id`, `last_movement_at`, `qty_base` = `kirim + transfer_in − chiqim − transfer_out + inventory_adjust`, faqat `deleted_at is null` harakatlar.

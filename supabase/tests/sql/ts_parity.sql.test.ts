@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { asUser, createDb, one, rows, scalar, type Db, type Tx } from './_harness'
-import { raw, sys } from './_tx'
+import { raw, res, sys } from './_tx'
 import { buildTwoCompanies, type CompanyFixture } from './_fixtures'
 import { add as addDec, cmp, mul as mulDec, type Dec } from '../../../src/domain/decimal'
 import { findDuplicateEntry, type EntryFingerprint } from '../../../src/domain/rules/duplicateEntry'
@@ -15,6 +15,14 @@ import { purchasePrices, toBaseQty } from '../../../src/domain/units'
 import { evaluatePrice, type PricePoint } from '../../../src/domain/alerts/priceDeviation'
 import { evaluateReceipt } from '../../../src/domain/alerts/receiptMismatch'
 import { avgDailyOut, forecastDays, type ForecastMovement } from '../../../src/domain/forecast'
+import {
+  ADVANCE_VECTORS,
+  BALANCE_VECTORS,
+  OVER_PLAN_VECTORS,
+  SELF_ACCEPT_VECTORS,
+  WORK_AMOUNT_VECTORS,
+} from '../../../src/domain/contractors/parityVectors'
+import { SELF_ACCEPT_WINDOW_DAYS } from '../../../src/domain/contractors'
 
 let db: Db
 let A: CompanyFixture
@@ -658,3 +666,150 @@ function shiftDay(day: string, delta: number): string {
   d.setUTCDate(d.getUTCDate() + delta)
   return d.toISOString().slice(0, 10)
 }
+
+// ============================================================================
+// Ustalar (20261115000001_contractors): src/domain/contractors/parityVectors.ts ↔ bazadagi
+// b_contractor_guard (amount), contractor_balances, private.evaluate_contractor_advance,
+// private.evaluate_agreement_plan, private.evaluate_contractor_self (triggerlar orqali).
+// ============================================================================
+describe('ustalar — parityVectors ↔ triggerlar / view / private.*', () => {
+  /** Yangi usta + kelishuv (yangi obyekt) — boshqa yozuvlar aralashmasin. */
+  async function newContractor(tx: Tx, agreement: { rate?: Dec; planned?: Dec | null } = {}): Promise<{ ct: string; ag: string; obj: string }> {
+    const obj = await newObject(tx)
+    return sys(tx, async () => {
+      const ct = await scalar<string>(tx, `insert into public.contractors (company_id, name) values ($1, $2) returning id`, [
+        A.id,
+        `Parity usta ${randomUUID().slice(0, 8)}`,
+      ])
+      const ag = await scalar<string>(
+        tx,
+        `insert into public.contractor_agreements (company_id, contractor_id, object_id, work_name, unit, rate, planned_qty)
+         values ($1, $2, $3, 'Ish', 'm²', $4, $5) returning id`,
+        [A.id, ct, obj, agreement.rate ?? '1', agreement.planned ?? null],
+      )
+      return { ct, ag, obj }
+    })
+  }
+  const acceptRow = (tx: Tx, ag: string, qty: Dec, by = P('admin'), at: string | null = null): Promise<string> =>
+    sys(tx, () =>
+      scalar<string>(
+        tx,
+        `insert into public.work_acceptances (company_id, agreement_id, qty, accepted_by, accepted_at)
+         values ($1, $2, $3, $4, coalesce($5::timestamptz, now())) returning id`,
+        [A.id, ag, qty, by, at],
+      ),
+    )
+  const payRow = (tx: Tx, ct: string, amount: Dec, opts: { ag?: string; by?: string; at?: string } = {}): Promise<string> =>
+    sys(tx, () =>
+      scalar<string>(
+        tx,
+        `insert into public.contractor_payments (company_id, contractor_id, agreement_id, amount, payer_id, payment_source, paid_at)
+         values ($1, $2, $3, $4, $5, 'firma', coalesce($6::timestamptz, now())) returning id`,
+        [A.id, ct, opts.ag ?? null, amount, opts.by ?? P('admin'), opts.at ?? null],
+      ),
+    )
+  const openAlerts = (tx: Tx, type: string, key: string, val: string): Promise<Array<{ severity: string; details: Record<string, unknown> }>> =>
+    sys(tx, () =>
+      rows(
+        tx,
+        `select severity::text, details from public.alerts
+          where company_id = $1 and type::text = $2 and details ->> $3 = $4 and status in ('yangi', 'korildi') and deleted_at is null`,
+        [A.id, type, key, val],
+      ),
+    )
+
+  it.each(WORK_AMOUNT_VECTORS.map((v) => [v.name, v] as const))('amount: %s', async (_n, v) => {
+    const r = await inTx(async (tx) => {
+      const { ag } = await newContractor(tx, { rate: v.rate })
+      // admin sessiyasida (RLS bilan) — xato savepoint bilan ushlanadi
+      const id = randomUUID()
+      const ins = await res(
+        tx,
+        `insert into public.work_acceptances (id, company_id, agreement_id, qty, created_by) values ($1, $2, $3, $4, $5)`,
+        [id, A.id, ag, v.qty, P('admin')],
+      )
+      if (ins !== 'OK:1') return `err:${ins.split(':')[0]}`
+      return scalar<string>(tx, `select amount::text from public.work_acceptances where id = $1`, [id])
+    })
+    if (v.amount === 'overflow') expect(r).toBe('err:22003')
+    else expect(same(r, v.amount), `${r} ≠ ${v.amount}`).toBe(true)
+  })
+
+  it.each(BALANCE_VECTORS.map((v) => [v.name, v] as const))('balans: %s', async (_n, v) => {
+    const r = await inTx(async (tx) => {
+      const { ct, ag } = await newContractor(tx)
+      // qabul summasi = rate × 1: har qabul uchun alohida kelishuv narxi
+      for (const a of v.accepted) {
+        await sys(tx, () => tx.query(`update public.contractor_agreements set rate = $2 where id = $1`, [ag, a]))
+        await acceptRow(tx, ag, '1')
+      }
+      for (const p of v.paid) await payRow(tx, ct, p, { ag })
+      return sys(tx, () =>
+        rows<{ accepted_total: string; paid_total: string; balance: string }>(
+          tx,
+          `select accepted_total::text, paid_total::text, balance::text from public.contractor_totals where contractor_id = $1`,
+          [ct],
+        ),
+      )
+    })
+    const row = r[0] ?? { accepted_total: '0', paid_total: '0', balance: '0' }
+    expect(same(row.accepted_total, v.expect.accepted)).toBe(true)
+    expect(same(row.paid_total, v.expect.paid)).toBe(true)
+    expect(same(row.balance, v.expect.balance)).toBe(true)
+    const state = cmp(row.balance, '0') > 0 ? 'qarz' : cmp(row.balance, '0') < 0 ? 'avans_ortiq' : 'teng'
+    expect(state).toBe(v.expect.state)
+  })
+
+  it.each(ADVANCE_VECTORS.map((v) => [v.name, v] as const))('usta_avans_ortiq: %s', async (_n, v) => {
+    const r = await inTx(async (tx) => {
+      await raw(tx, `update public.companies set contractor_advance_limit = $2 where id = $1`, [A.id, v.limit])
+      const { ct, ag } = await newContractor(tx, { rate: cmp(v.accepted, '0') > 0 ? v.accepted : '1' })
+      if (cmp(v.accepted, '0') > 0) await acceptRow(tx, ag, '1')
+      if (cmp(v.paid, '0') > 0) await payRow(tx, ct, v.paid, { ag })
+      return openAlerts(tx, 'usta_avans_ortiq', 'contractor_id', ct)
+    })
+    if (v.over === null) expect(r).toEqual([])
+    else {
+      expect(r).toHaveLength(1)
+      expect(same(String(r[0]!.details.over), v.over), `${String(r[0]!.details.over)} ≠ ${v.over}`).toBe(true)
+    }
+  })
+
+  it.each(OVER_PLAN_VECTORS.map((v) => [v.name, v] as const))('ish_rejadan_ortiq: %s', async (_n, v) => {
+    const r = await inTx(async (tx) => {
+      await raw(tx, `update public.companies set receipt_mismatch_pct = $2 where id = $1`, [A.id, v.threshold])
+      const { ag } = await newContractor(tx, { planned: v.planned })
+      if (cmp(v.accepted, '0') > 0) await acceptRow(tx, ag, v.accepted)
+      return openAlerts(tx, 'ish_rejadan_ortiq', 'agreement_id', ag)
+    })
+    if (v.expect === null || !v.expect.exceeded) expect(r).toEqual([])
+    else {
+      expect(r).toHaveLength(1)
+      expect(same(String(r[0]!.details.over_pct), v.expect.overPct), `${String(r[0]!.details.over_pct)} ≠ ${v.expect.overPct}`).toBe(true)
+      expect(r[0]!.severity).toBe(v.expect.severity)
+    }
+  })
+
+  // Bazada oyna — 30 kun (SELF_ACCEPT_WINDOW_DAYS), accepted_by / payer_id — not null.
+  const selfVectors = SELF_ACCEPT_VECTORS.filter(
+    (v) => v.windowDays === SELF_ACCEPT_WINDOW_DAYS && v.acceptance.acceptedBy !== null && v.payments.every((p) => p.payerId !== null),
+  )
+  it('usta_ozi_qabul: bazada sinaladigan vektorlar bor', () => {
+    expect(selfVectors.length).toBeGreaterThan(5)
+  })
+  it.each(selfVectors.map((v) => [v.name, v] as const))('usta_ozi_qabul: %s', async (_n, v) => {
+    const r = await inTx(async (tx) => {
+      const u1 = await newContractor(tx)
+      const u2 = await newContractor(tx)
+      const ct = (id: string): string => (id === 'usta-1' ? u1.ct : u2.ct)
+      // profil-ali — prorab (qabul va to'lov qila oladi), profil-vali — admin
+      const person = (id: string | null): string => (id === 'profil-ali' ? P('prorab') : P('admin'))
+      const ag = v.acceptance.contractorId === 'usta-1' ? u1.ag : u2.ag
+      await acceptRow(tx, ag, '1', person(v.acceptance.acceptedBy), v.acceptance.acceptedAt)
+      for (const p of v.payments) await payRow(tx, ct(p.contractorId), '1000', { by: person(p.payerId), at: p.paidAt })
+      return openAlerts(tx, 'usta_ozi_qabul', 'contractor_id', ct(v.acceptance.contractorId))
+    })
+    const mine = r.filter((a) => a.details.profile_id === P(v.acceptance.acceptedBy === 'profil-ali' ? 'prorab' : 'admin'))
+    expect(mine.length > 0, v.name).toBe(v.flagged)
+  })
+})

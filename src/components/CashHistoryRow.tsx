@@ -1,10 +1,11 @@
 // Pul tarixi qatori — veb "Podotchet" va Telegram ilovasi "Qo'limda → Pul tarixi" uchun YAGONA ko'rinish:
 // berildi — "+" va yashil, qaytarildi / xarid — "−" (muammo emas, qizil emas); belgi va chiziq bir xil.
-import { HandCoins, Receipt, ShoppingCart, Undo2 } from 'lucide-react'
+import { HandCoins, HardHat, Receipt, ShoppingCart, Undo2 } from 'lucide-react'
 import { Badge, EntryRow, type EntryKind, Money } from '@/components/ui'
 import type { CashHistoryEntry } from '@/data/cashRepo'
 import { t } from '@/i18n'
 import { formatDateTime } from '@/lib/format'
+import { cashKindLabel } from './cashKind'
 
 const tc = t.cash
 const ic = { className: 'size-5', strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -14,8 +15,10 @@ const STRIPE: Record<CashHistoryEntry['kind'], EntryKind> = { issued: 'ok', retu
 function CashIcon({ entry }: { entry: CashHistoryEntry }) {
   if (entry.kind === 'issued') return <HandCoins {...ic} />
   if (entry.kind === 'returned') return <Undo2 {...ic} />
+  if ('source' in entry && entry.source === 'contractor') return <HardHat {...ic} />
   return 'source' in entry && entry.source === 'expense' ? <Receipt {...ic} /> : <ShoppingCart {...ic} />
 }
+
 
 /** Sarflangan qatorda: xarid — material, xarajat — tur; xarajat obyektsiz bo'lsa — "Umumiy". */
 function spentParts(h: Extract<CashHistoryEntry, { kind: 'spent' }>, perspective: 'person' | 'self'): string[] {
@@ -49,7 +52,7 @@ export function CashHistoryRow({
   onClick?: () => void
   testId?: string
 }) {
-  const kindLabel = h.kind === 'spent' && 'source' in h && h.source === 'expense' ? t.expenses.cashKind : tc.kinds[h.kind]
+  const kindLabel = cashKindLabel(h)
   const title = perspective === 'person' ? (h.profileName ?? kindLabel) : h.kind === 'spent' ? (h.materialName ?? kindLabel) : kindLabel
   return (
     <EntryRow

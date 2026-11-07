@@ -20,6 +20,7 @@ import { unitLabel } from '@/domain/units'
 import { t } from '@/i18n'
 import type { ExportColumn, ExportRow, ExportSheetSpec } from '@/lib/excelExport'
 import { alertDetailText } from './alerts/alertDetails'
+import type { ContractorSummary } from './contractors/summary'
 import { actionLabel, changesText, entryChanges, entryTitle, tableLabel } from './history/historyFormat'
 
 const c = t.excel.cols
@@ -312,20 +313,23 @@ export function cashSheets(
         { header: c.amount, key: 'amount', type: 'money' },
         { header: c.material, key: 'material', type: 'text' },
         { header: c.expenseCategory, key: 'category', type: 'text' },
+        { header: t.contractors.one, key: 'contractor', type: 'text' },
         { header: c.object, key: 'object', type: 'text' },
         { header: c.note, key: 'note', type: 'text' },
         { header: c.deleted, key: 'deleted', type: 'text' },
       ],
       rows: history.map((h): ExportRow => {
-        // Sarf: xarid (material) yoki xarajat (xarajat turi; obyektsiz — "Umumiy")
+        // Sarf: xarid (material), xarajat (xarajat turi; obyektsiz — "Umumiy") yoki ustaga to'lov (usta nomi)
         const expense = h.kind === 'spent' && h.source === 'expense'
+        const contractor = h.kind === 'spent' && h.source === 'contractor'
         return {
           at: h.at,
           person: h.profileName,
-          kind: expense ? t.excel.cashKinds.spentExpense : t.excel.cashKinds[h.kind],
-          source: h.kind === 'spent' ? t.excel.sources[expense ? 'expense' : 'purchase'] : null,
+          kind: expense ? t.excel.cashKinds.spentExpense : contractor ? t.excel.cashKinds.spentContractor : t.excel.cashKinds[h.kind],
+          source: h.kind === 'spent' ? t.excel.sources[expense ? 'expense' : contractor ? 'contractor' : 'purchase'] : null,
           amount: h.amount,
-          material: h.kind === 'spent' && !expense ? h.materialName : null,
+          material: h.kind === 'spent' && !expense && !contractor ? h.materialName : null,
+          contractor: contractor ? h.materialName : null,
           category: expense ? h.materialName : null,
           object: h.kind === 'spent' ? (expense ? (h.objectName ?? t.expenses.general) : h.objectName) : null,
           note: h.note,
@@ -471,6 +475,40 @@ export function expensesSheet(rows: Expense[]): ExportSheetSpec {
         note: e.note,
         receipt: yesNo(e.receipt_photo_path),
         deleted: yesNo(e.deleted_at),
+      }),
+    ),
+  }
+}
+
+/** Ustalar: har usta — bitta qator (obyekt filtri bo'yicha jami); summalar raqam katakchasi. */
+export function contractorsSheet(rows: readonly ContractorSummary[]): ExportSheetSpec {
+  const tc = t.contractors
+  return {
+    sheetName: tc.exportSheet,
+    columns: [
+      { header: tc.colContractor, key: 'name', type: 'text' },
+      { header: tc.kind, key: 'kind', type: 'text' },
+      { header: tc.specialty, key: 'specialty', type: 'text' },
+      { header: tc.colPhone, key: 'phone', type: 'text' },
+      { header: tc.colWork, key: 'works', type: 'text' },
+      { header: tc.colAccepted, key: 'accepted', type: 'money' },
+      { header: tc.colPaid, key: 'paid', type: 'money' },
+      { header: tc.colBalance, key: 'balance', type: 'money' },
+      { header: c.status, key: 'state', type: 'text' },
+      { header: tc.inactive, key: 'inactive', type: 'text' },
+    ],
+    rows: rows.map(
+      (r): ExportRow => ({
+        name: r.contractor.name,
+        kind: tc.kinds[r.contractor.kind] ?? r.contractor.kind,
+        specialty: r.contractor.specialty,
+        phone: r.contractor.phone,
+        works: r.agreements.map((a) => `${a.work_name} (${a.object_name ?? ''})`).join('; '),
+        accepted: r.accepted,
+        paid: r.paid,
+        balance: r.balance,
+        state: tc.balanceStates[r.state],
+        inactive: yesNo(!r.contractor.is_active),
       }),
     ),
   }

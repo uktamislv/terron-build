@@ -14,6 +14,7 @@ export const webNavItems: Record<WebNavKey, WebNavItem> = {
   movements: { key: 'movements', to: '/movements', label: t.web.nav.movements },
   purchases: { key: 'purchases', to: '/purchases', label: t.web.nav.purchases },
   cash: { key: 'cash', to: '/cash', label: t.web.nav.cash },
+  contractors: { key: 'contractors', to: '/contractors', label: t.web.nav.contractors },
   estimates: { key: 'estimates', to: '/estimates', label: t.web.nav.estimates },
   requests: { key: 'requests', to: '/requests', label: t.web.nav.requests },
   alerts: { key: 'alerts', to: '/alerts', label: t.web.nav.alerts },
