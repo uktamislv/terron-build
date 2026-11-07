@@ -322,7 +322,7 @@ export const WORKFLOW_KINDS: readonly string[] = [
   'alerts_digest',
   // xarajatlar (20261111) — Ochish: ?expense=<expense_id> (uuid bo'lsa), aks holda Mini App
   'expense_on_your_name',
-  // ustalar (20261115) — Ochish: Mini App (ish qabuli / to'lov uchun alohida sahifa hali yo'q)
+  // ustalar (20261115) — Ochish: ?acceptance=<id> / ?cpayment=<id> → "Yozuvlarim" (uuid bo'lsa)
   'contractor_on_your_name',
 ]
 

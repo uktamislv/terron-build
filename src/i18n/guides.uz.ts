@@ -79,6 +79,12 @@ const admin: RoleGuide = {
         'Ish xabaridagi havola shu so‘rovni darhol ochadi.',
       ],
     },
+    {
+      title: 'Ustalar',
+      steps: [
+        '“Ustalar”: usta, “Kelishuv qo‘shish” (narx, reja), “Ishni qabul qilish”, “Pul berish”. Xato — tarixda “Tuzatish”.',
+      ],
+    },
   ],
   rules: [
     'Hech narsa butunlay o‘chmaydi — o‘chirilgan yozuv tarixda qoladi va tiklanadi.',
@@ -112,6 +118,11 @@ const admin: RoleGuide = {
       name: 'Xarajat limiti oshdi',
       meaning: 'Shu oy xarajat turi bo‘yicha sarf oylik limitdan oshdi.',
       whatToDo: '“Xarajatlar” ni ko‘ring; kerak bo‘lsa limitni o‘zgartiring.',
+    },
+    {
+      name: 'Ustaga ortiqcha avans',
+      meaning: 'Ustaga bajarilgan ishdan ko‘p pul berildi (chegara — “Sozlamalar”).',
+      whatToDo: 'Kartochkada to‘lovlarni tekshiring.',
     },
   ],
   help:
@@ -152,6 +163,7 @@ export const guides: Record<Role, RoleGuide> = {
           '“Bosh sahifa”: davr va obyektni tanlang. “Smeta va haqiqiy” — obyekt bo‘yicha smeta jami va xaridlar (so‘m).',
           '“Ogohlantirishlar” — barcha farqlar ro‘yxati.',
           '“Podotchet” — kimning qo‘lida qancha pul bor.',
+          '“Ustalar” — har bir ustaga qancha ish qabul qilingan, qancha pul berilgan va qarz yoki avans.',
           '“Xaridlar” → “Xarajatlar” — ovqat, yoqilg‘i kabi boshqa xarajatlar; “Bosh sahifa” da tur bo‘yicha taqsimot.',
           '“Tarix” — kim, qachon, nimani o‘zgartirgan yoki o‘chirgan (oldin va keyin).',
         ],
@@ -167,6 +179,11 @@ export const guides: Record<Role, RoleGuide> = {
         name: 'Xarid ≠ qabul',
         meaning: 'Sotib olingan va obyektga kelgan miqdor farq qiladi.',
         whatToDo: 'Admindan sababini so‘rang.',
+      },
+      {
+        name: 'Ustaga ortiqcha avans / Ish rejadan ortiq',
+        meaning: 'Ustaga bajarilgan ishdan ko‘p pul berilgan yoki qabul qilingan hajm kelishuvdagi rejadan oshdi.',
+        whatToDo: '“Ustalar” da kartochkani oching, admindan sababini so‘rang.',
       },
       {
         name: 'Normadan oshish',
@@ -242,6 +259,13 @@ export const guides: Record<Role, RoleGuide> = {
         steps: [
           '“Xaridlar” da cheklar va qabul holatini ko‘ring.',
           '“Bosh sahifa” da davr bo‘yicha xarajatlar, kerak bo‘lsa Excel’ga eksport.',
+        ],
+      },
+      {
+        title: 'Ustalar',
+        steps: [
+          '“Ustalar”: usta va kelishuv qo‘shasiz (narx, reja hajmi), kartochkada “Pul berish”.',
+          'Pulni faqat shu obyektda kelishuvi bor ustaga berish mumkin.',
         ],
       },
     ],
@@ -369,6 +393,13 @@ export const guides: Record<Role, RoleGuide> = {
           '“Bo‘limlar” → “Qoldiq”: materiallar va necha kunga yetishi; qatorni bossangiz — chiqim.',
         ],
       },
+      {
+        title: 'Ustalar',
+        steps: [
+          '“Ish qabul”: usta va kelishuvni tanlang → hajm → summa o‘zi hisoblanadi → “Saqlash”. Rasm ixtiyoriy.',
+          '“Ustaga pul”: usta, summa → “Saqlash”. Pul qo‘lingizdagi podotchetdan ayriladi.',
+        ],
+      },
     ],
     rules: [
       ENTRY_DATE,
@@ -387,6 +418,11 @@ export const guides: Record<Role, RoleGuide> = {
         name: 'Normadan oshish',
         meaning: 'Chiqim smeta normasidan oshdi.',
         whatToDo: 'Sababini adminga tushuntiring.',
+      },
+      {
+        name: 'Ish rejadan ortiq',
+        meaning: 'Ustadan qabul qilingan hajm kelishuvdagi rejadan oshdi.',
+        whatToDo: 'Qayta o‘lchang; reja o‘zgargan bo‘lsa, adminga ayting.',
       },
       {
         name: 'Manfiy qoldiq',

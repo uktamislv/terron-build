@@ -86,6 +86,20 @@ describe('deep link ?expense=<id>', () => {
   })
 })
 
+describe('deep link ?acceptance=<id> / ?cpayment=<id> (ustalar)', () => {
+  it('ish qabul qiladigan / ustaga to‘laydiganlar — "Yozuvlar" tafsiloti; boshqalar — oddiy ekran', () => {
+    for (const role of ['prorab', 'buxgalter', 'admin'] as const) {
+      expect(deepLinkTarget(role, new URLSearchParams(`acceptance=${ID}`))).toBe(`/tg/mine?acceptance=${ID}`)
+      expect(deepLinkTarget(role, new URLSearchParams(`cpayment=${ID}`))).toBe(`/tg/mine?cpayment=${ID}`)
+    }
+    for (const role of ['haydovchi', 'omborchi', 'direktor', 'taminotchi'] as const) {
+      expect(deepLinkTarget(role, new URLSearchParams(`acceptance=${ID}`))).toBeNull()
+      expect(deepLinkTarget(role, new URLSearchParams(`cpayment=${ID}`))).toBeNull()
+    }
+    expect(deepLinkTarget('prorab', new URLSearchParams('acceptance=bad'))).toBeNull()
+  })
+})
+
 describe('bosh sahifa', () => {
   const s = normalizeSummary({ purchases_sum: '1000', expense_sum: '250', expense_count: 3, spend_total_sum: '1250' })
 

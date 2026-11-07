@@ -28,6 +28,11 @@ Siz obyektga kelgan va ishlatilgan materialni yozasiz, xarid kiritasiz va kerakl
 3. Sizga o‘tkazma kelsa: “Kelayotgan o‘tkazmalar” → sanab, “Qabul qilish”.
 4. “Bo‘limlar” → “Qoldiq”: materiallar va necha kunga yetishi; qatorni bossangiz — chiqim.
 
+### Ustalar
+
+1. “Ish qabul”: usta va kelishuvni tanlang → hajm → summa o‘zi hisoblanadi → “Saqlash”. Rasm ixtiyoriy.
+2. “Ustaga pul”: usta, summa → “Saqlash”. Pul qo‘lingizdagi podotchetdan ayriladi.
+
 ## Muhim qoidalar
 
 - Sana standart — “Bugun”. Kechagi ishni kiritsangiz, “Bugun ▾” ni bosib “Kecha” yoki “Boshqa sana” (oxirgi 3 kun) ni tanlang.
@@ -42,6 +47,7 @@ Siz obyektga kelgan va ishlatilgan materialni yozasiz, xarid kiritasiz va kerakl
 |---|---|---|
 | Xarid ≠ qabul | Kelgan miqdor xariddagidan farq qiladi. | Qayta sanang, kirimni xaridga bog‘lang. |
 | Normadan oshish | Chiqim smeta normasidan oshdi. | Sababini adminga tushuntiring. |
+| Ish rejadan ortiq | Ustadan qabul qilingan hajm kelishuvdagi rejadan oshdi. | Qayta o‘lchang; reja o‘zgargan bo‘lsa, adminga ayting. |
 | Manfiy qoldiq | Chiqim qoldiqdan ko‘p — kirim yozilmagan bo‘lishi mumkin. | Unutilgan kirimni kiriting. |
 | Joylashuv farqi | Yozuv obyektdan uzoqda kiritilgan. | Yozuvni obyektda turib kiriting. |
 

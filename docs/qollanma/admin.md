@@ -28,6 +28,10 @@ Siz firma ichida tizimni boshqarasiz: foydalanuvchilar, obyektlar, materiallar, 
 1. “Bosh” → “Bo‘limlar”: “So‘rovlarni tasdiqlash” (kutayotganlar soni bilan), “Qoldiq” va “Sanash”.
 2. Ish xabaridagi havola shu so‘rovni darhol ochadi.
 
+### Ustalar
+
+1. “Ustalar”: usta, “Kelishuv qo‘shish” (narx, reja), “Ishni qabul qilish”, “Pul berish”. Xato — tarixda “Tuzatish”.
+
 ## Muhim qoidalar
 
 - Hech narsa butunlay o‘chmaydi — o‘chirilgan yozuv tarixda qoladi va tiklanadi.
@@ -45,6 +49,7 @@ Siz firma ichida tizimni boshqarasiz: foydalanuvchilar, obyektlar, materiallar, 
 | Inventarizatsiya kamomadi | Sanalgan qoldiq hisobdagidan kam. | Sababini aniqlang, keyin “Qoldiqni tuzatish”. |
 | Podotchet muddati o‘tdi | Berilgan pul uzoq vaqt hisobot qilinmagan. | Odamdan cheklarni yoki qolgan pulni so‘rang. |
 | Xarajat limiti oshdi | Shu oy xarajat turi bo‘yicha sarf oylik limitdan oshdi. | “Xarajatlar” ni ko‘ring; kerak bo‘lsa limitni o‘zgartiring. |
+| Ustaga ortiqcha avans | Ustaga bajarilgan ishdan ko‘p pul berildi (chegara — “Sozlamalar”). | Kartochkada to‘lovlarni tekshiring. |
 
 ## Savol bo‘lsa
 

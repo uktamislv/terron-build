@@ -3029,7 +3029,8 @@ export function formatContractorOnYourName(p: ContractorOnYourNamePayload): stri
 
 /**
  * Ish oqimi xabari "Ochish" havolasi: `?request=<id>` / `?transfer=<id>` / `?purchase=<id>` /
- * `?expense=<id>` (expense_on_your_name; payload'da uuid bo'lsa); qolganlari — oddiy Mini App URL.
+ * `?expense=<id>` (expense_on_your_name), `?acceptance=<id>` / `?cpayment=<id>` (contractor_on_your_name;
+ * payload'da uuid bo'lsa); qolganlari — oddiy Mini App URL.
  * Frontend request, transfer va expense ni ochadi; purchase — hozircha bosh sahifa.
  */
 export function workflowOpenUrl(baseUrl: string, kind: string, payload: unknown): string {
@@ -3046,6 +3047,11 @@ export function workflowOpenUrl(baseUrl: string, kind: string, payload: unknown)
     return pick('purchase_id', 'purchase') ?? baseUrl
   }
   if (kind === 'expense_on_your_name') return pick('expense_id', 'expense') ?? baseUrl
+  // Ustalar: ish qabuli — ?acceptance=<id>, ustaga to'lov — ?cpayment=<id> ("Yozuvlarim" da ochiladi)
+  if (kind === 'contractor_on_your_name') {
+    if (p.table === 'work_acceptances') return pick('record_id', 'acceptance') ?? baseUrl
+    if (p.table === 'contractor_payments') return pick('record_id', 'cpayment') ?? baseUrl
+  }
   return baseUrl
 }
 

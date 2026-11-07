@@ -896,6 +896,8 @@ Outbox `kind` ∪ `contractor_on_your_name` (`profile_id` = qabul qiluvchi / to'
 | `contractor_estimate_item_invalid` | 23514 | smeta qatori boshqa obyektda, ish turi emas yoki o'chirilgan |
 | `contractor_accepted_by_invalid` | 23514 | admin tanlagan qabul qiluvchi faol prorab / admin emas |
 | `contractor_payer_invalid` | 23514 | admin tanlagan to'lovchi faol prorab / buxgalter / admin emas |
+| `contractor_not_on_object` | 23514 | to'lov: ustaning shu obyektda tirik kelishuvi yo'q |
+| `contractor_object_required` | 23502 | to'lovda obyekt ko'rsatilmagan |
 
 Qayta ishlatiladi: `ops_occurred_at_range`, `ops_photo_*`, `correct_*`, `restore_*`, `photo_hash_invalid`, `photo_sha256_invalid`, `soft_delete_only`. Avtomatik yopish sabablari ∪ `agreement_deleted`.
 

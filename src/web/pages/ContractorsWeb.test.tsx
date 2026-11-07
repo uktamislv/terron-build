@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import * as authRepo from '@/data/authRepo'
 import * as contractorsRepo from '@/data/contractorsRepo'
+import * as correctionsRepo from '@/data/correctionsRepo'
 import { RepoError } from '@/data/errors'
 import * as objectMembersRepo from '@/data/objectMembersRepo'
 import * as profileDirectory from '@/data/profileDirectory'
@@ -46,6 +47,10 @@ vi.mock('@/data/profileDirectory', async (orig) => ({
 vi.mock('@/data/estimatesRepo', async (orig) => ({ ...(await orig<typeof import('@/data/estimatesRepo')>()), listEstimates: vi.fn(async () => []), listEstimateItems: vi.fn(async () => []) }))
 vi.mock('@/data/photosRepo', async (orig) => ({ ...(await orig<typeof import('@/data/photosRepo')>()), signedPhotoUrl: vi.fn(), uploadPhoto: vi.fn() }))
 vi.mock('@/data/functions', async (orig) => ({ ...(await orig<typeof import('@/data/functions')>()), requestPhotoHash: vi.fn(async () => null) }))
+vi.mock('@/data/correctionsRepo', async (orig) => ({
+  ...(await orig<typeof import('@/data/correctionsRepo')>()),
+  correctEntry: vi.fn(async () => undefined),
+}))
 vi.mock('@/data/contractorsRepo', async (orig) => ({
   ...(await orig<typeof import('@/data/contractorsRepo')>()),
   listContractors: vi.fn(),
@@ -303,6 +308,30 @@ describe('/contractors — ro‘yxat, kartochkalar, balans belgilari', () => {
     expect(first?.paidAt).toEqual(expect.any(String))
     expect(second?.id).toBe(first?.id)
     expect(second?.paidAt).toBe(first?.paidAt)
+  })
+
+  it('admin: tarixdagi to‘lovni tuzatish — summa va sabab (correct_entry)', async () => {
+    open('admin')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    const row = await within(await screen.findByTestId('contractor-detail')).findByTestId('history-payment')
+    fireEvent.click(within(row).getByRole('button', { name: t.correction.action }))
+    const form = await screen.findByTestId('contractor-correction')
+    fireEvent.change(within(form).getByLabelText(tc.amount), { target: { value: '450000' } })
+    fireEvent.change(within(form).getByLabelText(t.correction.reason), { target: { value: 'tilxatda 450 ming' } })
+    fireEvent.click(within(form).getByRole('button', { name: t.correction.save }))
+    await waitFor(() =>
+      expect(correctionsRepo.correctEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ table: 'contractor_payments', id: 'u1', totalAmount: '450000', qtyInput: null }),
+      ),
+    )
+    expect(await screen.findByText(t.correction.saved)).toBeInTheDocument()
+  })
+
+  it('direktor: tarixda "Tuzatish" tugmasi yo‘q', async () => {
+    open('direktor')
+    fireEvent.click(within((await screen.findAllByTestId('contractor-row')).find((x) => x.textContent?.includes('Karim')) as HTMLElement).getByRole('button', { name: tc.open }))
+    const row = await within(await screen.findByTestId('contractor-detail')).findByTestId('history-payment')
+    expect(within(row).queryByRole('button', { name: t.correction.action })).not.toBeInTheDocument()
   })
 
   it('admin: "Ishni qabul qilish" — o‘tgan sana: qayta urinishda aynan o‘sha id va vaqt', async () => {

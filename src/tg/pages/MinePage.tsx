@@ -232,13 +232,19 @@ export function MinePage() {
   const linkedRequest = readUuidParam(params, 'request')
   const linkedPurchase = readUuidParam(params, 'purchase')
   const linkedExpense = readUuidParam(params, 'expense')
+  const linkedAcceptance = readUuidParam(params, 'acceptance')
+  const linkedCpayment = readUuidParam(params, 'cpayment')
   const linkedKey = linkedRequest
     ? `r:${linkedRequest}`
     : linkedPurchase
       ? `p:${linkedPurchase}`
       : linkedExpense
         ? `e:${linkedExpense}`
-        : null
+        : linkedAcceptance
+          ? `w:${linkedAcceptance}`
+          : linkedCpayment
+            ? `u:${linkedCpayment}`
+            : null
   // Havola birinchi ochilishda eslab qolinadi; ro'yxatda topilmasa — jim (oddiy ro'yxat)
   const [pendingLink, setPendingLink] = useState(linkedKey)
   const profileId = profile?.id
@@ -310,6 +316,8 @@ export function MinePage() {
     next.delete('request')
     next.delete('purchase')
     next.delete('expense')
+    next.delete('acceptance')
+    next.delete('cpayment')
     setParams(next, { replace: true })
   }, [linkedKey, params, setParams])
   const shown = useMemo(() => (rows ? filterEntries(rows, category, from, to) : null), [rows, category, from, to])

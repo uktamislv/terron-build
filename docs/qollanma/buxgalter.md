@@ -30,6 +30,11 @@ Siz xodimlarga xarid uchun pul berasiz va qaytgan pulni yozasiz. Smetani yuklays
 1. “Xaridlar” da cheklar va qabul holatini ko‘ring.
 2. “Bosh sahifa” da davr bo‘yicha xarajatlar, kerak bo‘lsa Excel’ga eksport.
 
+### Ustalar
+
+1. “Ustalar”: usta va kelishuv qo‘shasiz (narx, reja hajmi), kartochkada “Pul berish”.
+2. Pulni faqat shu obyektda kelishuvi bor ustaga berish mumkin.
+
 ## Muhim qoidalar
 
 - Berilgan pul summasi va sanasini o‘zgartirib bo‘lmaydi. Xato bo‘lsa — o‘chirib, qayta bering.

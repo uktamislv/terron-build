@@ -18,8 +18,9 @@ Siz hamma narsani ko‘rasiz, lekin hech narsani o‘zgartirmaysiz. Tizim farq t
 1. “Bosh sahifa”: davr va obyektni tanlang. “Smeta va haqiqiy” — obyekt bo‘yicha smeta jami va xaridlar (so‘m).
 2. “Ogohlantirishlar” — barcha farqlar ro‘yxati.
 3. “Podotchet” — kimning qo‘lida qancha pul bor.
-4. “Xaridlar” → “Xarajatlar” — ovqat, yoqilg‘i kabi boshqa xarajatlar; “Bosh sahifa” da tur bo‘yicha taqsimot.
-5. “Tarix” — kim, qachon, nimani o‘zgartirgan yoki o‘chirgan (oldin va keyin).
+4. “Ustalar” — har bir ustaga qancha ish qabul qilingan, qancha pul berilgan va qarz yoki avans.
+5. “Xaridlar” → “Xarajatlar” — ovqat, yoqilg‘i kabi boshqa xarajatlar; “Bosh sahifa” da tur bo‘yicha taqsimot.
+6. “Tarix” — kim, qachon, nimani o‘zgartirgan yoki o‘chirgan (oldin va keyin).
 
 ## Muhim qoidalar
 
@@ -32,6 +33,7 @@ Siz hamma narsani ko‘rasiz, lekin hech narsani o‘zgartirmaysiz. Tizim farq t
 | Ogohlantirish | Nimani anglatadi | Nima qilish kerak |
 |---|---|---|
 | Xarid ≠ qabul | Sotib olingan va obyektga kelgan miqdor farq qiladi. | Admindan sababini so‘rang. |
+| Ustaga ortiqcha avans / Ish rejadan ortiq | Ustaga bajarilgan ishdan ko‘p pul berilgan yoki qabul qilingan hajm kelishuvdagi rejadan oshdi. | “Ustalar” da kartochkani oching, admindan sababini so‘rang. |
 | Normadan oshish | Obyektda smeta normasidan ko‘p material ishlatilgan. | Prorab bilan gaplashing. |
 | Xarajat limiti oshdi | Xarajat turi bo‘yicha shu oydagi sarf limitdan oshdi. | Ogohlantirishdagi “Shu oy xarajatlari” ni oching. |
 | Yozuv o‘zgartirildi | Admin kiritilgan yozuvning miqdori, summasi yoki sanasini o‘zgartirdi. | “Tarix” da oldingi va yangi qiymatni ko‘ring. |

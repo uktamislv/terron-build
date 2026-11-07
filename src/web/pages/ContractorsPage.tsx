@@ -5,10 +5,11 @@
 // Havola: `?contractor=<id>&object=<id>` — shu usta kartochkasi (ogohlantirishlardan).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Banknote, HandCoins, HardHat, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, Wallet } from 'lucide-react'
+import { Banknote, HandCoins, HardHat, Pencil, PencilLine, Plus, RotateCcw, Trash2, TriangleAlert, Wallet } from 'lucide-react'
 import { useCompanyId } from '@/auth/activeCompany'
 import { useAuth } from '@/auth/authContext'
 import { ContractorBalancePill } from '@/components/ContractorBalancePill'
+import { ContractorCorrectionForm } from '@/components/corrections/ContractorCorrectionForm'
 import {
   Badge,
   Button,
@@ -76,6 +77,7 @@ type Dialog =
   | { kind: 'accept'; contractor: Contractor }
   | { kind: 'closeAgreement'; agreement: ContractorAgreement }
   | { kind: 'deleteEntry'; item: HistoryItem }
+  | { kind: 'correctEntry'; item: HistoryItem }
   | null
 
 export function ContractorsPage() {
@@ -236,9 +238,15 @@ export function ContractorsPage() {
               {t.ombor.restore}
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" icon={<Trash2 aria-hidden className="size-4" {...icon} />} onClick={() => setDialog({ kind: 'deleteEntry', item: h })}>
-              {t.ombor.delete}
-            </Button>
+            <>
+              {/* Admin — istalgan vaqtda: qabulda hajm va izoh, to'lovda summa va izoh (RPC correct_entry) */}
+              <Button variant="ghost" size="sm" icon={<PencilLine aria-hidden className="size-4" {...icon} />} onClick={() => setDialog({ kind: 'correctEntry', item: h })}>
+                {t.correction.action}
+              </Button>
+              <Button variant="ghost" size="sm" icon={<Trash2 aria-hidden className="size-4" {...icon} />} onClick={() => setDialog({ kind: 'deleteEntry', item: h })}>
+                {t.ombor.delete}
+              </Button>
+            </>
           ))}
       </span>
     )
@@ -507,6 +515,20 @@ export function ContractorsPage() {
           </div>
         </Modal>
       )}
+      {dialog?.kind === 'correctEntry' && (
+        <Modal title={t.correction.title} onClose={() => setDialog(null)}>
+          <ContractorCorrectionForm
+            target={
+              dialog.item.kind === 'acceptance'
+                ? { table: 'work_acceptances', row: dialog.item.row }
+                : { table: 'contractor_payments', row: dialog.item.row }
+            }
+            onCancel={() => setDialog(null)}
+            onDone={() => saved(t.correction.saved)}
+          />
+        </Modal>
+      )}
+
       {dialog?.kind === 'deleteEntry' && (
         <Modal
           title={t.ombor.delete}
