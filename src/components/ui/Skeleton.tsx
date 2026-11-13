@@ -81,7 +81,8 @@ export function Wordmark({ className, onDark = false }: { className?: string; on
 /**
  * TERRON belgisi "Nuqtalar": 3×3 nuqta to'ri. Kulrang nuqtalar — tartibsiz ma'lumot,
  * ko'klari — tizimga kiritilgan yozuvlar; ular birga T harfini hosil qiladi.
- * Shakl `public/favicon.svg` va `public/bot-avatar.png` bilan bir xil.
+ * Shakl `public/favicon.svg`, bosh ekran ikonkalari (`public/icon-*.png`, `apple-touch-icon.png`) va
+ * `public/bot-avatar.png` bilan bir xil.
  */
 export function BrandMark({ className }: { className?: string }) {
   return (
