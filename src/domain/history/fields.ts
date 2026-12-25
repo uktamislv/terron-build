@@ -63,6 +63,7 @@ const TABLES: Readonly<Record<string, TableSpec>> = {
       forecast_days_warn: 'qty',
       quiet_hours_start: 'text',
       quiet_hours_end: 'text',
+      telegram_enabled: 'bool',
       timezone: 'text',
       is_active: 'bool',
       contractor_advance_limit: 'money',

@@ -930,3 +930,9 @@ Shablon (koeffitsientlar taxminiy, firma o'zgartiradi):
 | Armatura | kg | tonna = 1000; metr: Ø8 = 0,395, Ø10 = 0,617, Ø12 = 0,888, Ø14 = 1,21, Ø16 = 1,58 | Арматура |
 | Beton | m³ | — | Бетон |
 | Kafel | m² | dona: 30×30 sm = 0,09, 60×60 sm = 0,36 | Плитка, Кафель |
+
+## Telegram xabarlari o'chirgichi (20261225000001_telegram_switch.sql)
+
+- `companies.telegram_enabled boolean not null default true`. `false` — firmaga hech qanday Telegram xabari yuborilmaydi (ogohlantirish, eslatma, kunlik hisobot, ish xabarlari, `login_changed`). O'zgartiradi — admin (`companies_update`); o'zgarish `sozlama_ozgardi` alertini yozadi.
+- `notification_outbox.status` ∪ `skipped`. `svc_claim_notifications` navbatdan olishdan oldin o'chiq firmalarning `pending` / `sending` qatorlarini `skipped` ga o'tkazadi. `skipped` xato emas (`failed` hisoblagichlariga kirmaydi) va qayta yoqilganda yuborilmaydi.
+- Bot javoblari (`/start`, kontakt ulash, tugmalar) va Mini App'ga kirish o'zgarmaydi. Veb: Sozlamalar → Telegram.

@@ -114,6 +114,18 @@ export function updateCompanySettings(companyId: string, patch: Partial<CompanyS
   return updateById('companies', companyId, row)
 }
 
+/** Firma bo'yicha Telegram xabarlari yoqilganmi (`companies.telegram_enabled`; ustun yo'q — yoqilgan). */
+export async function getTelegramEnabled(companyId: string): Promise<boolean> {
+  const { data, error } = await getSupabase().from('companies').select('telegram_enabled').eq('id', companyId).single()
+  if (error) throw toRepoError(error)
+  return (data as { telegram_enabled?: boolean | null }).telegram_enabled !== false
+}
+
+/** Admin: firmaning barcha Telegram xabarlarini yoqish / o'chirish (RLS — faqat admin). */
+export function setTelegramEnabled(companyId: string, enabled: boolean): Promise<void> {
+  return updateById('companies', companyId, { telegram_enabled: enabled })
+}
+
 /** Firma ro'yxati qatori (super_admin — barcha firmalar; boshqalar — o'z firmasi, RLS). */
 export interface CompanyRow {
   id: string

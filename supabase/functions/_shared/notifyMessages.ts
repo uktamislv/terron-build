@@ -451,6 +451,7 @@ export const NOTIFY_TEXTS = {
       forecast_days_warn: 'Tugash ogohlantirishi, kun',
       quiet_hours_start: 'Tinch soatlar boshi',
       quiet_hours_end: 'Tinch soatlar oxiri',
+      telegram_enabled: 'Telegram xabarlari',
       material_outside_estimate: 'Smetaga kirmaydi',
       material_photo_required: 'Rasm majburiy',
       category_monthly_limit: 'Oylik limit',

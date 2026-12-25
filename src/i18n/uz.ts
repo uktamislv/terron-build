@@ -456,6 +456,16 @@ export const uz = {
     quietEnd: 'Tugashi',
     quietOff: 'O‘chiq — barcha ogohlantirishlar darhol yuboriladi.',
     errQuiet: 'Boshlanish va tugash vaqtini tanlang (har xil bo‘lsin).',
+    // Firma bo'yicha Telegram xabarlari o'chirgichi (companies.telegram_enabled)
+    telegramSwitch: {
+      title: 'Telegram xabarlari',
+      text: 'Firmadagi hammaga boradigan bot xabarlari: ogohlantirishlar, eslatmalar, kunlik hisobot va ish xabarlari.',
+      on: 'Yoqilgan — xabarlar yuboriladi.',
+      off: 'O‘chirilgan — hech kimga hech qanday xabar yuborilmaydi. O‘chiq paytdagi xabarlar keyin ham yuborilmaydi.',
+      toggle: 'Telegram xabarlarini yuborish',
+      saved: (on: boolean) => (on ? 'Telegram xabarlari yoqildi' : 'Telegram xabarlari o‘chirildi'),
+      readOnly: 'Buni faqat admin o‘zgartiradi.',
+    },
     // Telegram holati (notification_health)
     health: {
       title: 'Telegram holati',
@@ -498,7 +508,7 @@ export const uz = {
         inventory_applied: 'Inventarizatsiya qo‘llandi',
       } as Record<string, string>,
       kindOther: 'Boshqa xabar',
-      statuses: { pending: 'Navbatda', sending: 'Yuborilmoqda', sent: 'Yuborildi', failed: 'Yuborilmadi' } as Record<string, string>,
+      statuses: { pending: 'Navbatda', sending: 'Yuborilmoqda', sent: 'Yuborildi', failed: 'Yuborilmadi', skipped: 'O‘chiq — yuborilmadi' } as Record<string, string>,
       statusOther: 'Noma’lum holat',
       recheck: 'Qayta tekshirish',
       recheckLabel: (name: string) => `${name}: qayta tekshirish`,
@@ -1538,6 +1548,7 @@ export const uz = {
       settingsKeys: {
         quiet_hours_start: 'Tinch soatlar boshlanishi',
         quiet_hours_end: 'Tinch soatlar tugashi',
+        telegram_enabled: 'Telegram xabarlari',
         timezone: 'Vaqt zonasi',
         // Material / xarajat turi nazorat bayroqlari (sozlama_ozgardi, details.kind = *_control)
         material_outside_estimate: 'Material: smetaga kirmaydi',
@@ -2322,6 +2333,7 @@ export const uz = {
       // Audit tuzatishlari
       quiet_hours_start: 'Tinch soatlar boshlanishi',
       quiet_hours_end: 'Tinch soatlar tugashi',
+      telegram_enabled: 'Telegram xabarlari',
       telegram_blocked_at: 'Bot bloklangan vaqt',
       notify_workflow: 'Ish xabarlari',
       deleted_at: 'O‘chirilgan',

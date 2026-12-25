@@ -10,6 +10,7 @@ import { CompanySettingsForm } from '../settings/CompanySettingsForm'
 import { ContractorLimitForm } from '../settings/ContractorLimitForm'
 import { ExpenseCategoriesTab } from '../settings/ExpenseCategoriesTab'
 import { TelegramHealthCard } from '../settings/TelegramHealthCard'
+import { TelegramSwitch } from '../settings/TelegramSwitch'
 
 type SettingsTab = 'company' | 'expenses' | 'telegram' | 'bugs'
 
@@ -59,7 +60,12 @@ export function SettingsPage() {
         </>
       )}
       {tab === 'expenses' && <ExpenseCategoriesTab companyId={companyId} canEdit={canEdit} />}
-      {tab === 'telegram' && <TelegramHealthCard />}
+      {tab === 'telegram' && (
+        <>
+          <TelegramSwitch key={companyId} companyId={companyId} canEdit={canEdit} />
+          <TelegramHealthCard />
+        </>
+      )}
       {tab === 'bugs' && <BugReportsList />}
     </div>
   )
